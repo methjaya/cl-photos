@@ -104,7 +104,7 @@
 
     <!-- Login View -->
     <form class="modal-body" id="loginForm">
-      <p class="modal-desc">Sign in with your admin credentials to upload photos, hide or unhide images, or delete them from the database.</p>
+      <p class="modal-desc">Sign in with your Supabase admin email and password to upload, hide/unhide, or delete photos.</p>
       <label class="field">
         <span>Admin Email</span>
         <input type="email" id="adminEmail" required autocomplete="username" placeholder="admin@example.com">
@@ -208,7 +208,7 @@
 </div>
 
 <script src="js/albums.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';document.head.appendChild(s);"></script>
 <script src="js/script.js"></script>
 </body>
 </html>
