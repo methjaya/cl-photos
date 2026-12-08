@@ -9,15 +9,42 @@
   var sbClient = null;
   var currentUser = null;
 
-  if (window.supabase && typeof window.supabase.createClient === 'function') {
-    try {
-      sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    } catch (e) {
-      console.warn('Supabase init failed:', e);
+  /* Safe storage + no-op lock so Supabase Auth works on file://, localhost, and live web */
+  var memStore = {};
+  var safeStorage = {
+    getItem: function(k){
+      try { return window.localStorage.getItem(k); } catch(e) { return Object.prototype.hasOwnProperty.call(memStore, k) ? memStore[k] : null; }
+    },
+    setItem: function(k, v){
+      try { window.localStorage.setItem(k, v); } catch(e) { memStore[k] = String(v); }
+    },
+    removeItem: function(k){
+      try { window.localStorage.removeItem(k); } catch(e) { delete memStore[k]; }
     }
-  }
+  };
 
-  function isAdmin(){ return !!(sbClient && currentUser); }
+  function getSupabaseClient(){
+    if (sbClient) return sbClient;
+    if (window.supabase && typeof window.supabase.createClient === 'function') {
+      try {
+        sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          auth: {
+            storage: safeStorage,
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: false,
+            lock: function(_name, _acquireTimeout, fn){ return fn(); }
+          }
+        });
+      } catch (e) {
+        console.warn('Supabase init failed:', e);
+      }
+    }
+    return sbClient;
+  }
+  getSupabaseClient();
+
+  function isAdmin(){ return !!(getSupabaseClient() && currentUser); }
   function pad(n){ return (n < 10 ? '0' : '') + n; }
   function $(s){ return document.querySelector(s); }
 
@@ -113,6 +140,7 @@
       });
     });
 
+    /* Sort newest date key first so index 0 is always the Latest day */
     orderKeys.sort(function(a, b){ return String(b).localeCompare(String(a)); });
     var nextAlbums = [];
     var nextAll = [];
@@ -124,7 +152,7 @@
       var hasVisible = false;
       alb.list.forEach(function(ph, idx){
         ph.i = idx;
-        if (!ph.hidden || isAdmin()){
+        if (!ph.hidden){
           nextAll.push(ph);
           hasVisible = true;
         }
@@ -159,12 +187,12 @@
 
   function legacy(k){ return String(k).indexOf('/') < 0 ? '2026-11-10/' + k : String(k); }
   var favs = new Set();
-  try { favs = new Set(JSON.parse(localStorage.getItem('clr-favs2') || '[]').map(legacy)); } catch(e) {}
-  function saveFavs(){ try { localStorage.setItem('clr-favs2', JSON.stringify(Array.from(favs))); } catch(e) {} }
+  try { favs = new Set(JSON.parse(safeStorage.getItem('clr-favs2') || '[]').map(legacy)); } catch(e) {}
+  function saveFavs(){ try { safeStorage.setItem('clr-favs2', JSON.stringify(Array.from(favs))); } catch(e) {} }
   function isFav(i){ return photos[i] ? favs.has(photos[i].key) : false; }
   var rots = {};
-  try { var r0 = JSON.parse(localStorage.getItem('clr-rot') || '{}') || {}; Object.keys(r0).forEach(function(k){ rots[legacy(k)] = r0[k]; }); } catch(e) {}
-  function saveRots(){ try { localStorage.setItem('clr-rot', JSON.stringify(rots)); } catch(e) {} }
+  try { var r0 = JSON.parse(safeStorage.getItem('clr-rot') || '{}') || {}; Object.keys(r0).forEach(function(k){ rots[legacy(k)] = r0[k]; }); } catch(e) {}
+  function saveRots(){ try { safeStorage.setItem('clr-rot', JSON.stringify(rots)); } catch(e) {} }
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var fine = window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)').matches;
 
@@ -172,8 +200,7 @@
   function visible(){
     return order.filter(function(i){
       var p = photos[i];
-      if (!p) return false;
-      if (p.hidden && !isAdmin()) return false;
+      if (!p || p.hidden) return false;
       if (onlyFav && !isFav(i)) return false;
       return true;
     });
@@ -189,18 +216,17 @@
   function tileHTML(i, pos){
     var p = photos[i];
     var big = view === 'mosaic' && !p.tall && pos % 7 === 0;
-    var cls = 'tile' + (big ? ' big' : '') + (p.tall3 ? ' tall3' : (p.tall ? ' tall' : '')) + (p.hidden && isAdmin() ? ' is-hidden' : '');
+    var cls = 'tile' + (big ? ' big' : '') + (p.tall3 ? ' tall3' : (p.tall ? ' tall' : ''));
     var src = big ? full(i) : thumb(i);
     var on = isFav(i);
     return '<figure class="' + cls + '" data-i="' + i + '" style="--d:' + Math.min(pos, 18) + '">' +
       '<div class="card" tabindex="0" role="button" aria-label="Open photo ' + p.n + '">' +
       '<img src="' + src + '" alt="Office photo ' + p.n + ' from ' + p.album.date + '" loading="lazy" draggable="false">' + dtag(p) +
-      (p.hidden && isAdmin() ? '<span class="hidden-pill">Hidden</span>' : '') +
       '<button class="heart" type="button" aria-label="Favorite photo ' + p.n + '" aria-pressed="' + on + '">' + heartSvg + '</button>' +
       '<span class="no">No. ' + pad(p.n) + '</span></div></figure>';
   }
-  function favCount(){ var n = 0; photos.forEach(function(p, i){ if ((!p.hidden || isAdmin()) && isFav(i)) n++; }); return n; }
-  function visibleTotal(){ var n = 0; photos.forEach(function(p){ if (!p.hidden || isAdmin()) n++; }); return n; }
+  function favCount(){ var n = 0; photos.forEach(function(p, i){ if (!p.hidden && isFav(i)) n++; }); return n; }
+  function visibleTotal(){ var n = 0; photos.forEach(function(p){ if (!p.hidden) n++; }); return n; }
 
   function render(){
     var list = visible();
@@ -500,7 +526,7 @@
     var big = new Image();
     big.onload = function(){ if (cur === i) img.src = big.src; };
     big.src = full(i);
-    $('#lbCount').textContent = ALBUMS[A].short + '  ' + pad(k + 1) + ' / ' + pad(list.length) + '   No. ' + pad(p.n) + (p.hidden && isAdmin() ? '  (Hidden)' : '');
+    $('#lbCount').textContent = ALBUMS[A].short + '  ' + pad(k + 1) + ' / ' + pad(list.length) + '   No. ' + pad(p.n);
     $('#lbFav').setAttribute('aria-pressed', isFav(i));
     strip.querySelectorAll('button').forEach(function(b, n){ b.setAttribute('aria-current', n === k); });
     var b = strip.children[k];
@@ -655,7 +681,7 @@
     }
     var remoteItems = alb.list.filter(function(p){ return p.remote; });
     var hiddenCount = remoteItems.filter(function(p){ return p.hidden; }).length;
-    $('#manageStats').textContent = remoteItems.length + ' uploaded photos (' + hiddenCount + ' hidden from public view)';
+    $('#manageStats').textContent = remoteItems.length + ' uploaded photos (' + hiddenCount + ' hidden from home screen)';
 
     if (!remoteItems.length){
       manageList.innerHTML = '<div class="manage-empty">No uploaded database photos in this day yet.</div>';
@@ -668,7 +694,7 @@
           '<img class="manage-thumb" src="' + p.thumb + '" alt="">' +
           '<div class="manage-info">' +
             '<b>No. ' + pad(p.n) + '</b>' +
-            '<span>' + (p.hidden ? 'Hidden from public' : 'Visible on home screen') + '</span>' +
+            '<span>' + (p.hidden ? 'Hidden from home screen' : 'Visible on home screen') + '</span>' +
           '</div>' +
         '</div>' +
         '<div class="manage-acts">' +
@@ -683,7 +709,8 @@
 
   manageList.addEventListener('click', async function(e){
     var btn = e.target.closest('button[data-act]');
-    if (!btn || !isAdmin()) return;
+    var client = getSupabaseClient();
+    if (!btn || !isAdmin() || !client) return;
     var row = btn.closest('.manage-item');
     var dbId = row.dataset.dbid;
     var albKey = row.dataset.key;
@@ -695,7 +722,7 @@
     try {
       if (btn.dataset.act === 'toggle'){
         var nextHidden = !p.hidden;
-        var res = await sbClient.from('photos').update({ hidden: nextHidden }).eq('id', p.dbId);
+        var res = await client.from('photos').update({ hidden: nextHidden }).eq('id', p.dbId);
         if (res.error) throw res.error;
         await syncFromSupabase(albKey);
         populateAlbumSelect();
@@ -705,8 +732,8 @@
           return;
         }
         var paths = [storagePathFromUrl(p.img), storagePathFromUrl(p.thumb)].filter(Boolean);
-        if (paths.length) await sbClient.storage.from(BUCKET).remove(paths);
-        var delRes = await sbClient.from('photos').delete().eq('id', p.dbId);
+        if (paths.length) await client.storage.from(BUCKET).remove(paths);
+        var delRes = await client.from('photos').delete().eq('id', p.dbId);
         if (delRes.error) throw delRes.error;
         await syncFromSupabase(albKey);
         populateAlbumSelect();
@@ -745,8 +772,8 @@
     document.body.style.overflow = 'hidden';
     loginErr.hidden = true;
     upMsg.hidden = true;
-    if (!sbClient){
-      loginErr.textContent = 'Supabase SDK failed to load. Check internet connection.';
+    if (!getSupabaseClient()){
+      loginErr.textContent = 'Supabase library is still loading or blocked. Check your internet connection and try again.';
       loginErr.hidden = false;
     }
     if (isAdmin()){
@@ -768,13 +795,18 @@
 
   loginForm.addEventListener('submit', async function(e){
     e.preventDefault();
-    if (!sbClient) return;
+    var client = getSupabaseClient();
+    if (!client){
+      loginErr.textContent = 'Supabase SDK failed to load. Check internet connection and refresh.';
+      loginErr.hidden = false;
+      return;
+    }
     loginErr.hidden = true;
     var btn = $('#loginBtn');
     btn.disabled = true;
-    btn.textContent = 'Checking password...';
+    btn.textContent = 'Signing in...';
     try {
-      var res = await sbClient.auth.signInWithPassword({
+      var res = await client.auth.signInWithPassword({
         email: $('#adminEmail').value.trim(),
         password: $('#adminPass').value
       });
@@ -793,7 +825,8 @@
   });
 
   $('#logoutBtn').addEventListener('click', async function(){
-    if (sbClient) await sbClient.auth.signOut();
+    var client = getSupabaseClient();
+    if (client) await client.auth.signOut();
     updateAuthUI(null);
     await syncFromSupabase();
   });
@@ -861,7 +894,8 @@
 
   uploadForm.addEventListener('submit', async function(e){
     e.preventDefault();
-    if (!isAdmin() || !queuedFiles.length) return;
+    var client = getSupabaseClient();
+    if (!isAdmin() || !client || !queuedFiles.length) return;
 
     upMsg.hidden = true;
     uploadBtn.disabled = true;
@@ -877,7 +911,7 @@
         targetKey = albumDate.value;
         var targetTitle = albumTitle.value.trim() || 'Randoms';
         var fmt = formatDateParts(targetKey);
-        var albRes = await sbClient.from('albums').upsert({
+        var albRes = await client.from('albums').upsert({
           key: targetKey,
           short: fmt.short,
           date: fmt.date,
@@ -898,16 +932,16 @@
         var fullPath = targetKey + '/full-' + stamp + '.' + ext;
         var thumbPath = targetKey + '/thumb-' + stamp + '.jpg';
 
-        var up1 = await sbClient.storage.from(BUCKET).upload(fullPath, file, { contentType: file.type || 'image/jpeg' });
+        var up1 = await client.storage.from(BUCKET).upload(fullPath, file, { contentType: file.type || 'image/jpeg' });
         if (up1.error) throw up1.error;
 
-        var up2 = await sbClient.storage.from(BUCKET).upload(thumbPath, meta.thumbBlob, { contentType: 'image/jpeg' });
+        var up2 = await client.storage.from(BUCKET).upload(thumbPath, meta.thumbBlob, { contentType: 'image/jpeg' });
         if (up2.error) throw up2.error;
 
-        var fullUrl = sbClient.storage.from(BUCKET).getPublicUrl(fullPath).data.publicUrl;
-        var thumbUrl = sbClient.storage.from(BUCKET).getPublicUrl(thumbPath).data.publicUrl;
+        var fullUrl = client.storage.from(BUCKET).getPublicUrl(fullPath).data.publicUrl;
+        var thumbUrl = client.storage.from(BUCKET).getPublicUrl(thumbPath).data.publicUrl;
 
-        var ins = await sbClient.from('photos').insert({
+        var ins = await client.from('photos').insert({
           album_key: targetKey,
           num: nextNum + idx,
           w: meta.w,
@@ -971,20 +1005,44 @@
     } else if ((e.key === 'r' || e.key === 'R') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) surprise();
   });
 
-  /* ---------- Initial render & Supabase sync (always defaults to Latest album at index 0) ---------- */
-  async function syncFromSupabase(selectKey){
-    if (!sbClient) return;
-    try {
-      var results = await Promise.all([
-        sbClient.from('albums').select('*').order('key', { ascending: false }),
-        sbClient.from('photos').select('*').order('num', { ascending: true })
-      ]);
-      var albRes = results[0];
-      var phoRes = results[1];
-      if (albRes.error) throw albRes.error;
-      if (phoRes.error) throw phoRes.error;
+  /* ---------- Initial render & Supabase sync (REST fallback + SDK, always defaults to Latest album at index 0) ---------- */
+  async function fetchRestTable(table, orderQuery){
+    var url = SUPABASE_URL + '/rest/v1/' + table + '?select=*&order=' + orderQuery;
+    var res = await fetch(url, {
+      headers: {
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + SUPABASE_ANON_KEY
+      }
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
 
-      rebuildData(albRes.data, phoRes.data);
+  async function syncFromSupabase(selectKey){
+    var client = getSupabaseClient();
+    try {
+      var albData = [];
+      var phoData = [];
+
+      if (client){
+        var results = await Promise.all([
+          client.from('albums').select('*').order('key', { ascending: false }),
+          client.from('photos').select('*').order('num', { ascending: true })
+        ]);
+        if (results[0].error) throw results[0].error;
+        if (results[1].error) throw results[1].error;
+        albData = results[0].data || [];
+        phoData = results[1].data || [];
+      } else {
+        var restResults = await Promise.all([
+          fetchRestTable('albums', 'key.desc'),
+          fetchRestTable('photos', 'num.asc')
+        ]);
+        albData = restResults[0] || [];
+        phoData = restResults[1] || [];
+      }
+
+      rebuildData(albData, phoData);
       renderFan();
       var nextIndex = selectKey ? ALBUMS.findIndex(function(a){ return a.key === selectKey; }) : 0;
       A = nextIndex >= 0 ? nextIndex : 0;
@@ -1001,15 +1059,18 @@
   requestAnimationFrame(moveAll);
   window.addEventListener('load', moveAll);
 
-  if (sbClient){
-    sbClient.auth.getSession().then(function(res){
+  var initClient = getSupabaseClient();
+  if (initClient){
+    initClient.auth.getSession().then(function(res){
       updateAuthUI(res.data && res.data.session ? res.data.session.user : null);
       syncFromSupabase();
     }).catch(function(){
       syncFromSupabase();
     });
-    sbClient.auth.onAuthStateChange(function(_event, session){
+    initClient.auth.onAuthStateChange(function(_event, session){
       updateAuthUI(session ? session.user : null);
     });
+  } else {
+    syncFromSupabase();
   }
 })();
