@@ -1,15 +1,15 @@
 (function(){
-  var SEED_ALBUMS = window.ALBUMS || [];
+  var SUPABASE_URL = 'https://xqydsvvxkxlghdselpwv.supabase.co';
+  var SUPABASE_ANON_KEY = 'sb_publishable_be8IFxooMXmMyNES0tPeMw_aeoeWbno';
+  var BUCKET = 'cl-photos';
+
+  var SEED_ALBUMS = Array.isArray(window.ALBUMS) ? window.ALBUMS : [];
   var ALBUMS = [];
   var ALL = [];
   var sbClient = null;
   var currentUser = null;
 
-  var SUPABASE_URL = window.SUPABASE_URL || 'https://xqydsvvxkxlghdselpwv.supabase.co';
-  var SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || 'sb_publishable_be8IFxooMXmMyNES0tPeMw_aeoeWbno';
-  var BUCKET = window.SUPABASE_BUCKET || 'cl-photos';
-
-  if (window.supabase && SUPABASE_URL && SUPABASE_ANON_KEY) {
+  if (window.supabase && typeof window.supabase.createClient === 'function') {
     try {
       sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     } catch (e) {
@@ -33,10 +33,9 @@
     };
   }
 
-  function rebuildData(remoteAlbums, remotePhotos){
+  function buildSeedMap(){
     var map = {};
     var orderKeys = [];
-
     SEED_ALBUMS.forEach(function(a){
       var copy = {
         key: a.key,
@@ -45,7 +44,7 @@
         title: a.title,
         list: []
       };
-      a.photos.forEach(function(p, k){
+      (a.photos || []).forEach(function(p, k){
         var id = 'p' + pad(p[0]), ratio = p[1] / p[2], ext = p[3] || 'jpg';
         copy.list.push({
           i: k, id: id, n: p[0], w: p[1], h: p[2], album: copy, key: a.key + '/' + id,
@@ -59,8 +58,16 @@
       map[a.key] = copy;
       orderKeys.push(a.key);
     });
+    return { map: map, orderKeys: orderKeys };
+  }
+
+  function rebuildData(remoteAlbums, remotePhotos){
+    var seed = buildSeedMap();
+    var map = seed.map;
+    var orderKeys = seed.orderKeys;
 
     (remoteAlbums || []).forEach(function(ra){
+      if (!ra || !ra.key) return;
       if (!map[ra.key]){
         map[ra.key] = {
           key: ra.key,
@@ -78,6 +85,7 @@
     });
 
     (remotePhotos || []).forEach(function(rp){
+      if (!rp || !rp.album_key) return;
       var alb = map[rp.album_key];
       if (!alb){
         var fmt = formatDateParts(rp.album_key);
@@ -86,17 +94,17 @@
         orderKeys.push(rp.album_key);
       }
       var id = 'p' + pad(rp.num);
-      var ratio = rp.w / rp.h;
+      var ratio = (rp.w || 1200) / (rp.h || 800);
       alb.list.push({
         i: alb.list.length,
         id: id,
         dbId: rp.id,
         n: rp.num,
-        w: rp.w,
-        h: rp.h,
+        w: rp.w || 1200,
+        h: rp.h || 800,
         album: alb,
         key: rp.album_key + '/' + id + '-' + String(rp.id).slice(0, 6),
-        tall: rp.h > rp.w,
+        tall: (rp.h || 800) > (rp.w || 1200),
         tall3: ratio < 0.55,
         img: rp.img_url,
         thumb: rp.thumb_url || rp.img_url,
@@ -105,41 +113,46 @@
       });
     });
 
-    /* Sort albums strictly newest date key first (0 = Latest) */
-    orderKeys.sort(function(a, b){ return b.localeCompare(a); });
-    ALBUMS = [];
-    ALL = [];
+    orderKeys.sort(function(a, b){ return String(b).localeCompare(String(a)); });
+    var nextAlbums = [];
+    var nextAll = [];
+
     orderKeys.forEach(function(k){
       var alb = map[k];
+      if (!alb) return;
       alb.list.sort(function(x, y){ return x.n - y.n; });
       var hasVisible = false;
       alb.list.forEach(function(ph, idx){
         ph.i = idx;
         if (!ph.hidden || isAdmin()){
-          ALL.push(ph);
+          nextAll.push(ph);
           hasVisible = true;
         }
       });
       if (hasVisible || (isAdmin() && alb.list.length > 0)) {
-        ALBUMS.push(alb);
+        nextAlbums.push(alb);
       }
     });
 
-    if (!ALBUMS.length && SEED_ALBUMS.length){
-      rebuildData([], []);
+    if (nextAlbums.length > 0){
+      ALBUMS = nextAlbums;
+      ALL = nextAll;
     }
   }
 
   rebuildData([], []);
 
   var DAYCOL = ['var(--g2)', 'var(--g4)', 'var(--g1)', 'var(--g3)'];
-  function dtag(p){ return '<span class="dtag" style="--dc:' + DAYCOL[ALBUMS.indexOf(p.album) % DAYCOL.length] + '">' + p.album.short + '</span>'; }
+  function dtag(p){
+    var idx = Math.max(0, ALBUMS.indexOf(p.album));
+    return '<span class="dtag" style="--dc:' + DAYCOL[idx % DAYCOL.length] + '">' + p.album.short + '</span>';
+  }
 
   var A = 0;
   var photos = ALBUMS[0] ? ALBUMS[0].list : [];
   var N = photos.length;
-  var thumb = function(i){ return photos[i].thumb; };
-  var full = function(i){ return photos[i].img; };
+  var thumb = function(i){ return photos[i] ? photos[i].thumb : ''; };
+  var full = function(i){ return photos[i] ? photos[i].img : ''; };
 
   var order = photos.map(function(p){ return p.i; });
   var view = 'mosaic', onlyFav = false, shuffled = false;
@@ -152,8 +165,8 @@
   var rots = {};
   try { var r0 = JSON.parse(localStorage.getItem('clr-rot') || '{}') || {}; Object.keys(r0).forEach(function(k){ rots[legacy(k)] = r0[k]; }); } catch(e) {}
   function saveRots(){ try { localStorage.setItem('clr-rot', JSON.stringify(rots)); } catch(e) {} }
-  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var fine = window.matchMedia('(hover:hover) and (pointer:fine)').matches;
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var fine = window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)').matches;
 
   var gal = $('#gallery');
   function visible(){
@@ -211,7 +224,7 @@
     var cols = cs.gridTemplateColumns.split(' ').length || 4;
     var gap = parseFloat(cs.columnGap) || 12;
     var row = (gal.clientWidth - (cols - 1) * gap) / cols / 1.5;
-    gal.style.setProperty('--row', row + 'px');
+    gal.style.setProperty('--row', Math.max(120, row) + 'px');
   }
   function layoutScatter(){
     var tiles = gal.querySelectorAll('.tile');
@@ -242,7 +255,9 @@
       t.style.zIndex = n + 1;
     });
   }
-  new ResizeObserver(function(){ if (view !== 'scatter') layout(); }).observe(gal);
+  if (window.ResizeObserver) {
+    new ResizeObserver(function(){ if (view !== 'scatter') layout(); }).observe(gal);
+  }
   var rt; window.addEventListener('resize', function(){ clearTimeout(rt); rt = setTimeout(function(){ if (view === 'scatter') layoutScatter(); moveAll(); }, 200); });
 
   /* tilt */
@@ -361,12 +376,17 @@
   }
   function setAlbum(a){
     if (!ALBUMS[a]) a = 0;
-    A = a; photos = ALBUMS[a].list; N = photos.length;
+    A = a;
+    photos = ALBUMS[a] ? ALBUMS[a].list : [];
+    N = photos.length;
     order = photos.map(function(p){ return p.i; });
     onlyFav = false; shuffled = false;
-    $('#favBtn').setAttribute('aria-pressed', 'false'); $('#shuffle').textContent = 'Shuffle';
+    $('#favBtn').setAttribute('aria-pressed', 'false');
+    $('#shuffle').textContent = 'Shuffle';
     daySeg.querySelectorAll('button').forEach(function(x){ x.setAttribute('aria-pressed', +x.dataset.a === a); });
-    moveThumb(daySeg, dayThumb); head(); render();
+    moveThumb(daySeg, dayThumb);
+    head();
+    render();
   }
   daySeg.addEventListener('click', function(e){
     var b = e.target.closest('button'); if (!b || +b.dataset.a === A) return;
@@ -726,7 +746,7 @@
     loginErr.hidden = true;
     upMsg.hidden = true;
     if (!sbClient){
-      loginErr.textContent = 'Supabase client could not initialize.';
+      loginErr.textContent = 'Supabase SDK failed to load. Check internet connection.';
       loginErr.hidden = false;
     }
     if (isAdmin()){
@@ -984,6 +1004,8 @@
   if (sbClient){
     sbClient.auth.getSession().then(function(res){
       updateAuthUI(res.data && res.data.session ? res.data.session.user : null);
+      syncFromSupabase();
+    }).catch(function(){
       syncFromSupabase();
     });
     sbClient.auth.onAuthStateChange(function(_event, session){
