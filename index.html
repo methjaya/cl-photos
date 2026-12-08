@@ -36,7 +36,7 @@
     <a class="brand" href="#top" style="text-decoration:none;color:inherit"><span class="dot"></span>CL Randoms</a>
     <div class="nav-r">
       <a class="navlink" href="#album">Album</a>
-      <button class="navlink nav-up" id="navUpload" type="button"><svg width="15" height="15"><use href="#i-up"/></svg><span>Upload</span></button>
+      <button class="navlink nav-up" id="navUpload" type="button"><svg width="15" height="15"><use href="#i-lock"/></svg><span>Admin</span></button>
       <button class="pill" id="navSurprise" type="button">Surprise me</button>
     </div>
   </div>
@@ -76,7 +76,6 @@
         </div>
         <button class="chip" id="shuffle" type="button">Shuffle</button>
         <button class="chip" id="favBtn" type="button" aria-pressed="false"><svg><use href="#i-heart"/></svg><span id="favN">Favorites</span></button>
-        <button class="chip" id="hiddenBtn" type="button" aria-pressed="false" hidden><svg><use href="#i-eye-off"/></svg><span id="hidN">Hidden</span></button>
         <button class="chip" id="slide" type="button"><svg><use href="#i-play"/></svg>Slideshow</button>
       </div>
     </div>
@@ -84,28 +83,28 @@
 
     <div class="next">
       <div><b>The next random day</b><span>Another album goes here when the office does something worth keeping.</span></div>
-      <button class="btn ghost" id="bottomUpload" type="button"><svg width="16" height="16"><use href="#i-up"/></svg>Add photos</button>
+      <button class="btn ghost" id="bottomUpload" type="button"><svg width="16" height="16"><use href="#i-up"/></svg>Manage / Add photos</button>
     </div>
   </div>
 </section>
 </main>
 <footer><div class="wrap"><span>CL Randoms</span><span>Hearts are saved on this device only.</span></div></footer>
 
-<!-- Password-protected Upload Modal -->
+<!-- Password-protected Admin Modal (Upload + Hide/Unhide/Delete) -->
 <div class="modal" id="upModal" role="dialog" aria-modal="true" aria-labelledby="upHeading" hidden>
   <div class="modal-backdrop" id="upBackdrop"></div>
   <div class="modal-card">
     <div class="modal-head">
       <div class="modal-title-wrap">
         <span class="modal-badge" id="upBadge"><svg width="13" height="13"><use href="#i-lock"/></svg> Protected</span>
-        <h3 id="upHeading">Upload Randoms</h3>
+        <h3 id="upHeading">Admin Panel</h3>
       </div>
       <button class="modal-close" id="upClose" type="button" aria-label="Close"><svg width="18" height="18"><use href="#i-x"/></svg></button>
     </div>
 
     <!-- Login View -->
     <form class="modal-body" id="loginForm">
-      <p class="modal-desc">Enter the admin credentials to unlock photo uploads, hiding, and deleting.</p>
+      <p class="modal-desc">Sign in with your admin credentials to upload photos, hide or unhide images, or delete them from the database.</p>
       <label class="field">
         <span>Admin Email</span>
         <input type="email" id="adminEmail" required autocomplete="username" placeholder="admin@example.com">
@@ -116,66 +115,82 @@
       </label>
       <p class="form-msg err" id="loginErr" hidden></p>
       <div class="modal-actions">
-        <button class="btn primary full-w" id="loginBtn" type="submit">Unlock Uploader</button>
+        <button class="btn primary full-w" id="loginBtn" type="submit">Unlock Admin Panel</button>
       </div>
     </form>
 
-    <!-- Upload View (shown once authenticated) -->
-    <form class="modal-body" id="uploadForm" hidden>
+    <!-- Authenticated Admin Workspace -->
+    <div class="modal-body" id="adminWorkspace" hidden>
       <div class="session-bar">
         <span id="sessionUser">Signed in</span>
         <button type="button" class="link-btn" id="logoutBtn">Lock / Sign out</button>
       </div>
 
-      <div class="field-row">
+      <div class="admin-tabs" role="tablist">
+        <button type="button" class="admin-tab" id="tabUpload" role="tab" aria-selected="true">Upload Photos</button>
+        <button type="button" class="admin-tab" id="tabManage" role="tab" aria-selected="false">Hide / Delete Photos</button>
+      </div>
+
+      <!-- Tab 1: Upload Form -->
+      <form class="admin-pane" id="uploadForm">
+        <div class="field-row">
+          <label class="field">
+            <span>Day Folder</span>
+            <select id="albumMode">
+              <option value="new">+ Create a new day</option>
+            </select>
+          </label>
+          <label class="field" id="dateField">
+            <span>Date</span>
+            <input type="date" id="albumDate" required>
+          </label>
+        </div>
+
+        <label class="field" id="titleField">
+          <span>Album Title</span>
+          <input type="text" id="albumTitle" placeholder="e.g. Friday Lunch @CL" maxlength="60" required>
+        </label>
+
+        <label class="dropzone" id="dropzone" for="fileInput">
+          <input type="file" id="fileInput" accept="image/*" multiple hidden>
+          <svg width="28" height="28"><use href="#i-up"/></svg>
+          <b id="dropTitle">Choose photos or drag &amp; drop</b>
+          <span id="dropSub">JPG, PNG, WebP or HEIC &middot; Thumbnails generated automatically</span>
+        </label>
+
+        <div class="preview-strip" id="previewStrip" hidden></div>
+
+        <div class="up-prog" id="upProg" hidden>
+          <div class="up-prog-bar"><span id="upProgFill"></span></div>
+          <span class="up-prog-txt" id="upProgTxt">Uploading 0 / 0...</span>
+        </div>
+
+        <p class="form-msg" id="upMsg" hidden></p>
+
+        <div class="modal-actions">
+          <button class="btn primary full-w" id="uploadBtn" type="submit" disabled>Upload to Database</button>
+        </div>
+      </form>
+
+      <!-- Tab 2: Manage Photos (Hide / Unhide / Delete) -->
+      <div class="admin-pane" id="managePane" hidden>
         <label class="field">
-          <span>Day Folder</span>
-          <select id="albumMode">
-            <option value="new">+ Create a new day</option>
-          </select>
+          <span>Select Day to Manage</span>
+          <select id="manageAlbumSelect"></select>
         </label>
-        <label class="field" id="dateField">
-          <span>Date</span>
-          <input type="date" id="albumDate" required>
-        </label>
+        <p class="manage-hint" id="manageStats"></p>
+        <div class="manage-list" id="manageList"></div>
       </div>
-
-      <label class="field" id="titleField">
-        <span>Album Title</span>
-        <input type="text" id="albumTitle" placeholder="e.g. Friday Lunch @CL" maxlength="60" required>
-      </label>
-
-      <label class="dropzone" id="dropzone" for="fileInput">
-        <input type="file" id="fileInput" accept="image/*" multiple hidden>
-        <svg width="28" height="28"><use href="#i-up"/></svg>
-        <b id="dropTitle">Choose photos or drag &amp; drop</b>
-        <span id="dropSub">JPG, PNG, WebP or HEIC &middot; Thumbnails generated automatically</span>
-      </label>
-
-      <div class="preview-strip" id="previewStrip" hidden></div>
-
-      <div class="up-prog" id="upProg" hidden>
-        <div class="up-prog-bar"><span id="upProgFill"></span></div>
-        <span class="up-prog-txt" id="upProgTxt">Uploading 0 / 0...</span>
-      </div>
-
-      <p class="form-msg" id="upMsg" hidden></p>
-
-      <div class="modal-actions">
-        <button class="btn primary full-w" id="uploadBtn" type="submit" disabled>Upload to Database</button>
-      </div>
-    </form>
+    </div>
   </div>
 </div>
 
-<!-- Lightbox -->
+<!-- Lightbox (Clean viewer - no admin clutter on main screen) -->
 <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Photo viewer">
   <div class="lb-bar" id="lbBar"></div>
   <div class="lb-top">
     <div class="lb-count" id="lbCount"></div>
     <div class="lb-btns">
-      <button class="ib hide-btn" id="lbHide" type="button" aria-label="Hide photo" title="Admin: Hide or unhide photo" hidden><svg><use href="#i-eye-off"/></svg></button>
-      <button class="ib del" id="lbDel" type="button" aria-label="Delete photo" title="Admin: Delete permanently" hidden><svg><use href="#i-trash"/></svg></button>
       <button class="ib" id="lbRotL" type="button" aria-label="Rotate left" title="Rotate left (Shift+R)"><svg><use href="#i-rotl"/></svg></button>
       <button class="ib" id="lbRotR" type="button" aria-label="Rotate right" title="Rotate right (R)"><svg><use href="#i-rotr"/></svg></button>
       <button class="ib fav" id="lbFav" type="button" aria-label="Favorite" aria-pressed="false"><svg><use href="#i-heart"/></svg></button>
