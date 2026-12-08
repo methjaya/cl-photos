@@ -51,7 +51,8 @@
           tall: p[2] > p[1], tall3: ratio < 0.55,
           img: 'img/' + a.key + '/' + id + '.' + ext,
           thumb: 'thumb/' + a.key + '/' + id + '.jpg',
-          remote: false
+          remote: false,
+          hidden: false
         });
       });
       map[a.key] = copy;
@@ -98,7 +99,8 @@
         tall3: ratio < 0.55,
         img: rp.img_url,
         thumb: rp.thumb_url || rp.img_url,
-        remote: true
+        remote: true,
+        hidden: !!rp.hidden
       });
     });
 
@@ -110,7 +112,7 @@
       alb.list.sort(function(x, y){ return x.n - y.n; });
       alb.list.forEach(function(ph, idx){
         ph.i = idx;
-        ALL.push(ph);
+        if (!ph.hidden) ALL.push(ph);
       });
       if (alb.list.length > 0) ALBUMS.push(alb);
     });
@@ -132,7 +134,7 @@
   var full = function(i){ return photos[i].img; };
 
   var order = photos.map(function(p){ return p.i; });
-  var view = 'mosaic', onlyFav = false, shuffled = false;
+  var view = 'mosaic', onlyFav = false, showHidden = false, shuffled = false;
 
   function legacy(k){ return String(k).indexOf('/') < 0 ? '2026-11-10/' + k : String(k); }
   var favs = new Set();
@@ -146,38 +148,69 @@
   var fine = window.matchMedia('(hover:hover) and (pointer:fine)').matches;
 
   var gal = $('#gallery');
-  function visible(){ return order.filter(function(i){ return !onlyFav || isFav(i); }); }
+  function visible(){
+    return order.filter(function(i){
+      var p = photos[i];
+      if (!p) return false;
+      if (p.hidden && !(currentUser && showHidden)) return false;
+      if (onlyFav && !isFav(i)) return false;
+      return true;
+    });
+  }
   function shuf(a){ a = a.slice(); for (var i = a.length - 1; i > 0; i--){ var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function rnd(a, b){ return a + Math.random() * (b - a); }
   var heartSvg = '<svg><use href="#i-heart"/></svg>';
+  var eyeOffSvg = '<svg><use href="#i-eye-off"/></svg>';
+  var eyeSvg = '<svg><use href="#i-eye"/></svg>';
+  var trashSvg = '<svg><use href="#i-trash"/></svg>';
 
   /* ---------- gallery ---------- */
   function tileHTML(i, pos){
     var p = photos[i];
     var big = view === 'mosaic' && !p.tall && pos % 7 === 0;
-    var cls = 'tile' + (big ? ' big' : '') + (p.tall3 ? ' tall3' : (p.tall ? ' tall' : ''));
+    var cls = 'tile' + (big ? ' big' : '') + (p.tall3 ? ' tall3' : (p.tall ? ' tall' : '')) + (p.hidden ? ' is-hidden' : '');
     var src = big ? full(i) : thumb(i);
     var on = isFav(i);
+    var adminActs = (currentUser && p.remote)
+      ? '<button class="act-btn hide" type="button" aria-label="' + (p.hidden ? 'Unhide photo ' : 'Hide photo ') + p.n + '" aria-pressed="' + p.hidden + '" title="' + (p.hidden ? 'Unhide' : 'Hide') + '">' + (p.hidden ? eyeSvg : eyeOffSvg) + '</button>' +
+        '<button class="act-btn del" type="button" aria-label="Delete photo ' + p.n + '" title="Delete permanently">' + trashSvg + '</button>'
+      : '';
     return '<figure class="' + cls + '" data-i="' + i + '" style="--d:' + Math.min(pos, 18) + '">' +
       '<div class="card" tabindex="0" role="button" aria-label="Open photo ' + p.n + '">' +
       '<img src="' + src + '" alt="Office photo ' + p.n + ' from ' + p.album.date + '" loading="lazy" draggable="false">' + dtag(p) +
-      '<button class="heart" type="button" aria-label="Favorite photo ' + p.n + '" aria-pressed="' + on + '">' + heartSvg + '</button>' +
+      (p.hidden ? '<span class="hidden-pill">Hidden</span>' : '') +
+      '<div class="card-acts">' + adminActs +
+      '<button class="act-btn heart" type="button" aria-label="Favorite photo ' + p.n + '" aria-pressed="' + on + '">' + heartSvg + '</button></div>' +
       '<span class="no">No. ' + pad(p.n) + '</span></div></figure>';
   }
-  function favCount(){ var n = 0; photos.forEach(function(p, i){ if (isFav(i)) n++; }); return n; }
+  function favCount(){ var n = 0; photos.forEach(function(p, i){ if ((!p.hidden || (currentUser && showHidden)) && isFav(i)) n++; }); return n; }
+  function hiddenCount(){ var n = 0; photos.forEach(function(p){ if (p.hidden) n++; }); return n; }
+  function visibleTotal(){ var n = 0; photos.forEach(function(p){ if (!p.hidden || (currentUser && showHidden)) n++; }); return n; }
+
   function render(){
     var list = visible();
     gal.className = 'gallery' + (view === 'scatter' ? ' scatter' : '');
     gal.style.height = '';
     if (!list.length){
-      gal.innerHTML = '<div class="empty"><div><b>No favorites yet</b>Tap the heart on any photo to keep it here.</div></div>';
+      gal.innerHTML = '<div class="empty"><div><b>Nothing to show here</b>' + (onlyFav ? 'Tap the heart on any photo to keep it here.' : 'No visible photos in this day yet.') + '</div></div>';
       gal.style.setProperty('--row', '160px');
     } else {
       gal.innerHTML = list.map(function(i, pos){ return tileHTML(i, pos); }).join('');
     }
-    $('#count').textContent = (onlyFav ? list.length + ' of ' + N : N) + ' photos';
+    var tot = visibleTotal();
+    $('#count').textContent = (onlyFav ? list.length + ' of ' + tot : tot) + ' photos';
     var fn = favCount();
     $('#favN').textContent = fn ? 'Favorites ' + fn : 'Favorites';
+    var hn = hiddenCount();
+    var hBtn = $('#hiddenBtn');
+    if (currentUser && hn > 0){
+      hBtn.hidden = false;
+      hBtn.setAttribute('aria-pressed', showHidden);
+      $('#hidN').textContent = 'Hidden ' + hn;
+    } else {
+      hBtn.hidden = true;
+      showHidden = false;
+    }
     layout();
   }
   function layout(){
@@ -237,14 +270,18 @@
     if (card && !card.contains(e.relatedTarget)){ card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg'); }
   });
 
-  /* clicks, hearts, scatter drag */
+  /* clicks, hearts, hide, delete, scatter drag */
   var dragged = false;
   gal.addEventListener('click', function(e){
-    var hb = e.target.closest('.heart');
+    var hb = e.target.closest('.act-btn.heart');
+    var hideBtn = e.target.closest('.act-btn.hide');
+    var delBtn = e.target.closest('.act-btn.del');
     var tile = e.target.closest('.tile');
     if (!tile) return;
     var i = +tile.dataset.i;
     if (hb){ e.stopPropagation(); toggleFav(i, hb); return; }
+    if (hideBtn){ e.stopPropagation(); toggleHidePhoto(photos[i]); return; }
+    if (delBtn){ e.stopPropagation(); deletePhoto(photos[i]); return; }
     if (dragged){ dragged = false; return; }
     openLB(i, tile.querySelector('.card img'));
   });
@@ -255,7 +292,7 @@
   });
   var drag = null;
   gal.addEventListener('pointerdown', function(e){
-    if (view !== 'scatter' || e.target.closest('.heart')) return;
+    if (view !== 'scatter' || e.target.closest('.act-btn')) return;
     var tile = e.target.closest('.tile'); if (!tile) return;
     drag = { t: tile, sx: e.clientX, sy: e.clientY, ox: tile.offsetLeft, oy: tile.offsetTop, moved: false, id: e.pointerId };
     var z = 0; gal.querySelectorAll('.tile').forEach(function(t){ z = Math.max(z, +t.style.zIndex || 0); });
@@ -280,7 +317,7 @@
     var fid = photos[i].key;
     if (on) favs.add(fid); else favs.delete(fid);
     saveFavs();
-    var tile = gal.querySelector('.tile[data-i="' + i + '"] .heart');
+    var tile = gal.querySelector('.tile[data-i="' + i + '"] .act-btn.heart');
     if (tile) tile.setAttribute('aria-pressed', on);
     var fn = favCount();
     $('#favN').textContent = fn ? 'Favorites ' + fn : 'Favorites';
@@ -298,6 +335,57 @@
       s.style.left = (r.left + r.width / 2 - 8) + 'px'; s.style.top = (r.top + r.height / 2 - 8) + 'px';
       s.style.setProperty('--bx', rnd(-60, 60) + 'px'); s.style.setProperty('--by', rnd(-110, -40) + 'px');
       document.body.appendChild(s); setTimeout(function(n){ n.remove(); }.bind(null, s), 1000);
+    }
+  }
+
+  /* ---------- Admin Hide / Delete Actions ---------- */
+  function storagePathFromUrl(url){
+    if (!url) return null;
+    var marker = '/object/public/' + BUCKET + '/';
+    var idx = String(url).indexOf(marker);
+    if (idx < 0) return null;
+    return decodeURIComponent(String(url).slice(idx + marker.length));
+  }
+
+  async function toggleHidePhoto(p){
+    if (!sbClient || !currentUser || !p || !p.remote || !p.dbId) return;
+    var nextHidden = !p.hidden;
+    try {
+      var res = await sbClient.from('photos').update({ hidden: nextHidden }).eq('id', p.dbId);
+      if (res.error) throw res.error;
+      p.hidden = nextHidden;
+      ALL = [];
+      ALBUMS.forEach(function(alb){
+        alb.list.forEach(function(ph){ if (!ph.hidden) ALL.push(ph); });
+      });
+      renderFan();
+      if (lbOpen){
+        if (nextHidden && !showHidden){
+          closeLB();
+        } else {
+          show(cur, 0);
+        }
+      }
+      render();
+    } catch (err) {
+      alert('Could not update photo visibility: ' + (err.message || err));
+    }
+  }
+
+  async function deletePhoto(p){
+    if (!sbClient || !currentUser || !p || !p.remote || !p.dbId) return;
+    if (!confirm('Delete photo No. ' + pad(p.n) + ' permanently from the database?')) return;
+    try {
+      var paths = [storagePathFromUrl(p.img), storagePathFromUrl(p.thumb)].filter(Boolean);
+      if (paths.length){
+        await sbClient.storage.from(BUCKET).remove(paths);
+      }
+      var res = await sbClient.from('photos').delete().eq('id', p.dbId);
+      if (res.error) throw res.error;
+      if (lbOpen) closeLB();
+      await syncFromSupabase(p.album.key);
+    } catch (err) {
+      alert('Could not delete photo: ' + (err.message || err));
     }
   }
 
@@ -359,6 +447,9 @@
   $('#favBtn').addEventListener('click', function(){
     onlyFav = !onlyFav; this.setAttribute('aria-pressed', onlyFav); render();
   });
+  $('#hiddenBtn').addEventListener('click', function(){
+    showHidden = !showHidden; this.setAttribute('aria-pressed', showHidden); render();
+  });
   $('#slide').addEventListener('click', function(){
     var l = visible(); if (!l.length) return; openLB(l[0], null); setPlay(true);
   });
@@ -370,7 +461,7 @@
   var fan = $('#fan');
   var cards = [];
   function renderFan(){
-    if (!ALL.length) return;
+    if (!ALL.length){ fan.innerHTML = ''; return; }
     var newest = ALL.filter(function(p){ return p.album === ALBUMS[0]; });
     var others = ALL.filter(function(p){ return p.album !== ALBUMS[0]; });
     var picks = shuf(shuf(newest).slice(0, Math.min(2, newest.length)).concat(shuf(others).slice(0, 3)));
@@ -455,9 +546,16 @@
     var big = new Image();
     big.onload = function(){ if (cur === i) img.src = big.src; };
     big.src = full(i);
-    $('#lbCount').textContent = ALBUMS[A].short + '  ' + pad(k + 1) + ' / ' + pad(list.length) + '   No. ' + pad(p.n);
+    $('#lbCount').textContent = ALBUMS[A].short + '  ' + pad(k + 1) + ' / ' + pad(list.length) + '   No. ' + pad(p.n) + (p.hidden ? '  (Hidden)' : '');
     $('#lbFav').setAttribute('aria-pressed', isFav(i));
-    $('#lbDel').hidden = !(currentUser && p.remote);
+    var canManage = !!(currentUser && p.remote);
+    var lbHide = $('#lbHide');
+    lbHide.hidden = !canManage;
+    lbHide.setAttribute('aria-pressed', !!p.hidden);
+    lbHide.setAttribute('aria-label', p.hidden ? 'Unhide photo' : 'Hide photo');
+    lbHide.title = p.hidden ? 'Unhide photo' : 'Hide photo';
+    lbHide.innerHTML = p.hidden ? eyeSvg : eyeOffSvg;
+    $('#lbDel').hidden = !canManage;
     strip.querySelectorAll('button').forEach(function(b, n){ b.setAttribute('aria-current', n === k); });
     var b = strip.children[k];
     if (b) strip.scrollTo({ left: b.offsetLeft - strip.clientWidth / 2 + b.offsetWidth / 2, behavior: reduce ? 'auto' : 'smooth' });
@@ -511,19 +609,8 @@
     } catch(e) {}
   });
 
-  $('#lbDel').addEventListener('click', async function(){
-    var p = photos[cur];
-    if (!sbClient || !currentUser || !p || !p.remote || !p.dbId) return;
-    if (!confirm('Delete photo No. ' + pad(p.n) + ' from the database?')) return;
-    try {
-      var res = await sbClient.from('photos').delete().eq('id', p.dbId);
-      if (res.error) throw res.error;
-      closeLB();
-      await syncFromSupabase(p.album.key);
-    } catch (err) {
-      alert('Could not delete photo: ' + (err.message || err));
-    }
-  });
+  $('#lbHide').addEventListener('click', function(){ toggleHidePhoto(photos[cur]); });
+  $('#lbDel').addEventListener('click', function(){ deletePhoto(photos[cur]); });
 
   strip.addEventListener('click', function(e){ var b = e.target.closest('button'); if (!b) return; var i = list[+b.dataset.k]; show(i, i > cur ? 1 : -1); });
   stage.addEventListener('click', function(e){ if (e.target === this) closeLB(); });
@@ -596,7 +683,9 @@
       badge.innerHTML = '<svg width="13" height="13"><use href="#i-lock"/></svg> Protected';
       loginForm.hidden = false;
       uploadForm.hidden = true;
+      showHidden = false;
     }
+    render();
   }
 
   function openUploadModal(){
@@ -769,7 +858,8 @@
           w: meta.w,
           h: meta.h,
           img_url: fullUrl,
-          thumb_url: thumbUrl
+          thumb_url: thumbUrl,
+          hidden: false
         });
         if (ins.error) throw ins.error;
 
