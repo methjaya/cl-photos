@@ -1,25 +1,132 @@
 (function(){
-  /* ALBUMS comes from js/albums.js: one entry per day, newest first.
-     Each photo row is [number, width, height, optional image extension] (already upright). */
-  var ALBUMS = window.ALBUMS || [];
+  var SEED_ALBUMS = window.ALBUMS || [];
+  var ALBUMS = [];
+  var ALL = [];
+  var sbClient = null;
+  var currentUser = null;
+
+  var SUPABASE_URL = window.SUPABASE_URL || 'https://xqydsvvxkxlghdselpwv.supabase.co';
+  var SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || 'sb_publishable_be8IFxooMXmMyNES0tPeMw_aeoeWbno';
+  var BUCKET = window.SUPABASE_BUCKET || 'cl-photos';
+
+  if (window.supabase && SUPABASE_URL && SUPABASE_ANON_KEY) {
+    try {
+      sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    } catch (e) {
+      console.warn('Supabase init failed:', e);
+    }
+  }
+
   function pad(n){ return (n < 10 ? '0' : '') + n; }
   function $(s){ return document.querySelector(s); }
-  var ALL = [];
-  ALBUMS.forEach(function(a){
-    a.list = a.photos.map(function(p, k){
-      var id = 'p' + pad(p[0]), ratio = p[1] / p[2], ext = p[3] || 'jpg';
-      var ph = { i: k, id: id, n: p[0], w: p[1], h: p[2], album: a, key: a.key + '/' + id,
-                 tall: p[2] > p[1], tall3: ratio < 0.55,
-                 img: 'img/' + a.key + '/' + id + '.' + ext, thumb: 'thumb/' + a.key + '/' + id + '.jpg' };
-      ALL.push(ph); return ph;
-    });
-  });
 
-  var DAYCOL = ['var(--g2)', 'var(--g4)', 'var(--g1)', 'var(--g3)'];   // dot colour of each day's tag
+  function formatDateParts(isoDate){
+    var parts = String(isoDate).split('-');
+    var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var y = parts[0] || '2026';
+    var mIdx = Math.max(0, Math.min(11, (parseInt(parts[1], 10) || 1) - 1));
+    var d = pad(parseInt(parts[2], 10) || 1);
+    return {
+      short: d + ' ' + months[mIdx],
+      date: d + ' ' + months[mIdx] + ' ' + y
+    };
+  }
+
+  function rebuildData(remoteAlbums, remotePhotos){
+    var map = {};
+    var orderKeys = [];
+
+    SEED_ALBUMS.forEach(function(a){
+      var copy = {
+        key: a.key,
+        short: a.short,
+        date: a.date,
+        title: a.title,
+        list: []
+      };
+      a.photos.forEach(function(p, k){
+        var id = 'p' + pad(p[0]), ratio = p[1] / p[2], ext = p[3] || 'jpg';
+        copy.list.push({
+          i: k, id: id, n: p[0], w: p[1], h: p[2], album: copy, key: a.key + '/' + id,
+          tall: p[2] > p[1], tall3: ratio < 0.55,
+          img: 'img/' + a.key + '/' + id + '.' + ext,
+          thumb: 'thumb/' + a.key + '/' + id + '.jpg',
+          remote: false
+        });
+      });
+      map[a.key] = copy;
+      orderKeys.push(a.key);
+    });
+
+    (remoteAlbums || []).forEach(function(ra){
+      if (!map[ra.key]){
+        map[ra.key] = {
+          key: ra.key,
+          short: ra.short,
+          date: ra.date,
+          title: ra.title,
+          list: []
+        };
+        orderKeys.push(ra.key);
+      } else {
+        map[ra.key].title = ra.title || map[ra.key].title;
+        map[ra.key].short = ra.short || map[ra.key].short;
+        map[ra.key].date = ra.date || map[ra.key].date;
+      }
+    });
+
+    (remotePhotos || []).forEach(function(rp){
+      var alb = map[rp.album_key];
+      if (!alb){
+        var fmt = formatDateParts(rp.album_key);
+        alb = { key: rp.album_key, short: fmt.short, date: fmt.date, title: 'Randoms', list: [] };
+        map[rp.album_key] = alb;
+        orderKeys.push(rp.album_key);
+      }
+      var id = 'p' + pad(rp.num);
+      var ratio = rp.w / rp.h;
+      alb.list.push({
+        i: alb.list.length,
+        id: id,
+        dbId: rp.id,
+        n: rp.num,
+        w: rp.w,
+        h: rp.h,
+        album: alb,
+        key: rp.album_key + '/' + id + '-' + String(rp.id).slice(0, 6),
+        tall: rp.h > rp.w,
+        tall3: ratio < 0.55,
+        img: rp.img_url,
+        thumb: rp.thumb_url || rp.img_url,
+        remote: true
+      });
+    });
+
+    orderKeys.sort(function(a, b){ return b.localeCompare(a); });
+    ALBUMS = [];
+    ALL = [];
+    orderKeys.forEach(function(k){
+      var alb = map[k];
+      alb.list.sort(function(x, y){ return x.n - y.n; });
+      alb.list.forEach(function(ph, idx){
+        ph.i = idx;
+        ALL.push(ph);
+      });
+      if (alb.list.length > 0) ALBUMS.push(alb);
+    });
+
+    if (!ALBUMS.length && SEED_ALBUMS.length){
+      ALBUMS = SEED_ALBUMS;
+    }
+  }
+
+  rebuildData([], []);
+
+  var DAYCOL = ['var(--g2)', 'var(--g4)', 'var(--g1)', 'var(--g3)'];
   function dtag(p){ return '<span class="dtag" style="--dc:' + DAYCOL[ALBUMS.indexOf(p.album) % DAYCOL.length] + '">' + p.album.short + '</span>'; }
 
-  var A = 0;                                  // index of the day on show (0 = newest)
-  var photos = ALBUMS[0].list;                // photos of that day
+  var A = 0;
+  var photos = ALBUMS[0] ? ALBUMS[0].list : [];
   var N = photos.length;
   var thumb = function(i){ return photos[i].thumb; };
   var full = function(i){ return photos[i].img; };
@@ -27,12 +134,11 @@
   var order = photos.map(function(p){ return p.i; });
   var view = 'mosaic', onlyFav = false, shuffled = false;
 
-  /* hearts and rotations are saved per photo as "<day>/<id>", e.g. "2026-11-10/p07" */
   function legacy(k){ return String(k).indexOf('/') < 0 ? '2026-11-10/' + k : String(k); }
   var favs = new Set();
   try { favs = new Set(JSON.parse(localStorage.getItem('clr-favs2') || '[]').map(legacy)); } catch(e) {}
   function saveFavs(){ try { localStorage.setItem('clr-favs2', JSON.stringify(Array.from(favs))); } catch(e) {} }
-  function isFav(i){ return favs.has(photos[i].key); }
+  function isFav(i){ return photos[i] ? favs.has(photos[i].key) : false; }
   var rots = {};
   try { var r0 = JSON.parse(localStorage.getItem('clr-rot') || '{}') || {}; Object.keys(r0).forEach(function(k){ rots[legacy(k)] = r0[k]; }); } catch(e) {}
   function saveRots(){ try { localStorage.setItem('clr-rot', JSON.stringify(rots)); } catch(e) {} }
@@ -195,10 +301,11 @@
     }
   }
 
-  /* ---------- controls ---------- */
+  /* ---------- controls & days ---------- */
   var seg = $('#seg'), segThumb = $('#segThumb');
-  var daySeg = $('#daySeg'), dayThumb = $('#dayThumb');
+  var daySeg = $('#daySeg'), dayThumb = null;
   function moveThumb(sg, th){
+    if (!sg || !th) return;
     var b = sg.querySelector('[aria-pressed="true"]'); if (!b) return;
     th.style.width = b.offsetWidth + 'px';
     th.style.transform = 'translateX(' + (b.offsetLeft - 3) + 'px)';
@@ -211,19 +318,24 @@
     moveThumb(seg, segThumb); render();
   });
 
-  /* days */
-  daySeg.innerHTML = '<span class="thumb" id="dayThumb"></span>' + ALBUMS.map(function(a, k){
-    return '<button type="button" data-a="' + k + '" aria-pressed="' + (k === 0) + '" title="' + a.title + ' on ' + a.date + '">' + a.short + '</button>';
-  }).join('');
-  dayThumb = $('#dayThumb');
+  function renderDayTabs(){
+    daySeg.innerHTML = '<span class="thumb" id="dayThumb"></span>' + ALBUMS.map(function(a, k){
+      return '<button type="button" data-a="' + k + '" aria-pressed="' + (k === A) + '" title="' + a.title + ' on ' + a.date + '">' + a.short + '</button>';
+    }).join('');
+    dayThumb = $('#dayThumb');
+    requestAnimationFrame(moveAll);
+  }
+
   function head(){
     var a = ALBUMS[A];
+    if (!a) return;
     $('#albTitle').textContent = a.title;
     $('#albDate').textContent = a.date;
     $('#albTag').hidden = A !== 0;
     var h = $('#albHead'); h.classList.remove('swap'); void h.offsetWidth; h.classList.add('swap');
   }
   function setAlbum(a){
+    if (!ALBUMS[a]) a = 0;
     A = a; photos = ALBUMS[a].list; N = photos.length;
     order = photos.map(function(p){ return p.i; });
     onlyFav = false; shuffled = false;
@@ -235,7 +347,7 @@
     var b = e.target.closest('button'); if (!b || +b.dataset.a === A) return;
     setAlbum(+b.dataset.a);
   });
-  function openPhoto(p, origin){            // open any photo, switching day first if needed
+  function openPhoto(p, origin){
     var a = ALBUMS.indexOf(p.album);
     if (a !== A) setAlbum(a);
     openLB(p.i, origin);
@@ -250,26 +362,30 @@
   $('#slide').addEventListener('click', function(){
     var l = visible(); if (!l.length) return; openLB(l[0], null); setPlay(true);
   });
-  function surprise(){ openPhoto(ALL[Math.floor(Math.random() * ALL.length)], null); }
+  function surprise(){ if (ALL.length) openPhoto(ALL[Math.floor(Math.random() * ALL.length)], null); }
   $('#navSurprise').addEventListener('click', surprise);
   $('#heroSurprise').addEventListener('click', surprise);
 
   /* ---------- hero fan ---------- */
   var fan = $('#fan');
-  /* 5 random photos from every day; at least 2 always come from the newest day */
-  var newest = ALL.filter(function(p){ return p.album === ALBUMS[0]; });
-  var others = ALL.filter(function(p){ return p.album !== ALBUMS[0]; });
-  var picks = shuf(shuf(newest).slice(0, Math.min(2, newest.length)).concat(shuf(others).slice(0, 3)));
-  if (picks.length < 5) picks = shuf(ALL).slice(0, 5);
-  var pos = [[16, -8], [6, -4], [0, 0], [6, 4], [16, 8]];   // [drop in % of card height, tilt in degrees]
-  fan.innerHTML = picks.map(function(p, k){
-    var ar = Math.max(0.66, p.w / p.h);     // every card has the same height; tall photos get a narrower card
-    return '<div class="fc' + (k > 2 ? ' rt' : '') + '" data-g="' + ALL.indexOf(p) + '" tabindex="0" role="button" aria-label="Open photo ' + p.n + ' from ' + p.album.date + '" style="--ar:' + ar.toFixed(3) + ';--y:' + pos[k][0] + ';--r:' + pos[k][1] + 'deg;z-index:' + (k === 2 ? 5 : 4 - Math.abs(k - 2) + 1) + '"><img src="' + p.thumb + '" alt="Office photo ' + p.n + '" draggable="false">' + dtag(p) + '</div>';
-  }).join('');
-  function fanOpen(c){ if (c) openPhoto(ALL[+c.dataset.g], c.querySelector('img')); }
+  var cards = [];
+  function renderFan(){
+    if (!ALL.length) return;
+    var newest = ALL.filter(function(p){ return p.album === ALBUMS[0]; });
+    var others = ALL.filter(function(p){ return p.album !== ALBUMS[0]; });
+    var picks = shuf(shuf(newest).slice(0, Math.min(2, newest.length)).concat(shuf(others).slice(0, 3)));
+    if (picks.length < 5) picks = shuf(ALL).slice(0, 5);
+    var pos = [[16, -8], [6, -4], [0, 0], [6, 4], [16, 8]];
+    fan.innerHTML = picks.map(function(p, k){
+      var ar = Math.max(0.66, p.w / p.h);
+      return '<div class="fc' + (k > 2 ? ' rt' : '') + '" data-g="' + ALL.indexOf(p) + '" tabindex="0" role="button" aria-label="Open photo ' + p.n + ' from ' + p.album.date + '" style="--ar:' + ar.toFixed(3) + ';--y:' + pos[k][0] + ';--r:' + pos[k][1] + 'deg;z-index:' + (k === 2 ? 5 : 4 - Math.abs(k - 2) + 1) + '"><img src="' + p.thumb + '" alt="Office photo ' + p.n + '" draggable="false">' + dtag(p) + '</div>';
+    }).join('');
+    cards = fan.querySelectorAll('.fc');
+  }
+  function fanOpen(c){ if (c && ALL[+c.dataset.g]) openPhoto(ALL[+c.dataset.g], c.querySelector('img')); }
   fan.addEventListener('click', function(e){ fanOpen(e.target.closest('.fc')); });
   fan.addEventListener('keydown', function(e){ if (e.key === 'Enter') fanOpen(e.target.closest('.fc')); });
-  var cards = fan.querySelectorAll('.fc');
+
   var glow = $('#glow');
   window.addEventListener('pointermove', function(e){
     if (reduce || !fine) return;
@@ -329,24 +445,25 @@
   }
   function show(i, dir){
     cur = i;
+    var p = photos[i];
     var k = list.indexOf(i);
     img.classList.add('noanim');
     img.src = thumb(i);
-    img.alt = 'Office photo ' + photos[i].n;
+    img.alt = 'Office photo ' + p.n;
     fit();
     requestAnimationFrame(function(){ requestAnimationFrame(function(){ img.classList.remove('noanim'); }); });
     var big = new Image();
     big.onload = function(){ if (cur === i) img.src = big.src; };
     big.src = full(i);
-    $('#lbCount').textContent = ALBUMS[A].short + '  ' + pad(k + 1) + ' / ' + pad(list.length) + '   No. ' + pad(photos[i].n);
+    $('#lbCount').textContent = ALBUMS[A].short + '  ' + pad(k + 1) + ' / ' + pad(list.length) + '   No. ' + pad(p.n);
     $('#lbFav').setAttribute('aria-pressed', isFav(i));
+    $('#lbDel').hidden = !(currentUser && p.remote);
     strip.querySelectorAll('button').forEach(function(b, n){ b.setAttribute('aria-current', n === k); });
     var b = strip.children[k];
     if (b) strip.scrollTo({ left: b.offsetLeft - strip.clientWidth / 2 + b.offsetWidth / 2, behavior: reduce ? 'auto' : 'smooth' });
     if (dir && !reduce) img.animate([{ opacity: .2, transform: 'translateX(' + (dir * 60) + 'px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.2,.8,.2,1)' });
     if (playing) restartBar();
   }
-  /* size the picture so it still fits the stage after a quarter turn, then apply the turn */
   function fit(){
     var p = photos[cur], r = rots[p.key] || 0;
     var swap = Math.abs(Math.round(r / 90)) % 2 === 1;
@@ -393,6 +510,21 @@
       else lb.requestFullscreen().catch(function(){});
     } catch(e) {}
   });
+
+  $('#lbDel').addEventListener('click', async function(){
+    var p = photos[cur];
+    if (!sbClient || !currentUser || !p || !p.remote || !p.dbId) return;
+    if (!confirm('Delete photo No. ' + pad(p.n) + ' from the database?')) return;
+    try {
+      var res = await sbClient.from('photos').delete().eq('id', p.dbId);
+      if (res.error) throw res.error;
+      closeLB();
+      await syncFromSupabase(p.album.key);
+    } catch (err) {
+      alert('Could not delete photo: ' + (err.message || err));
+    }
+  });
+
   strip.addEventListener('click', function(e){ var b = e.target.closest('button'); if (!b) return; var i = list[+b.dataset.k]; show(i, i > cur ? 1 : -1); });
   stage.addEventListener('click', function(e){ if (e.target === this) closeLB(); });
   var sx = 0, sy = 0, down = false;
@@ -405,7 +537,276 @@
   });
   stage.addEventListener('pointercancel', function(){ down = false; });
 
+  /* ---------- Password-Protected Uploader ---------- */
+  var upModal = $('#upModal');
+  var loginForm = $('#loginForm');
+  var uploadForm = $('#uploadForm');
+  var loginErr = $('#loginErr');
+  var upMsg = $('#upMsg');
+  var albumMode = $('#albumMode');
+  var albumDate = $('#albumDate');
+  var albumTitle = $('#albumTitle');
+  var fileInput = $('#fileInput');
+  var dropzone = $('#dropzone');
+  var previewStrip = $('#previewStrip');
+  var uploadBtn = $('#uploadBtn');
+  var queuedFiles = [];
+
+  function todayISO(){
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function populateAlbumSelect(){
+    var prev = albumMode.value;
+    albumMode.innerHTML = '<option value="new">+ Create a new day</option>' + ALBUMS.map(function(a){
+      return '<option value="' + a.key + '">' + a.short + ' - ' + a.title + ' (' + a.list.length + ')</option>';
+    }).join('');
+    if (prev && albumMode.querySelector('option[value="' + prev + '"]')) {
+      albumMode.value = prev;
+    }
+    toggleNewDayFields();
+  }
+
+  function toggleNewDayFields(){
+    var isNew = albumMode.value === 'new';
+    $('#dateField').hidden = !isNew;
+    $('#titleField').hidden = !isNew;
+    albumDate.required = isNew;
+    albumTitle.required = isNew;
+    if (isNew && !albumDate.value) albumDate.value = todayISO();
+  }
+  albumMode.addEventListener('change', toggleNewDayFields);
+
+  function updateAuthUI(user){
+    currentUser = user || null;
+    var navUp = $('#navUpload');
+    var badge = $('#upBadge');
+    if (currentUser){
+      navUp.classList.add('unlocked');
+      badge.classList.add('open');
+      badge.innerHTML = '<svg width="13" height="13"><use href="#i-up"/></svg> Unlocked';
+      $('#sessionUser').textContent = 'Signed in as ' + currentUser.email;
+      loginForm.hidden = true;
+      uploadForm.hidden = false;
+      populateAlbumSelect();
+    } else {
+      navUp.classList.remove('unlocked');
+      badge.classList.remove('open');
+      badge.innerHTML = '<svg width="13" height="13"><use href="#i-lock"/></svg> Protected';
+      loginForm.hidden = false;
+      uploadForm.hidden = true;
+    }
+  }
+
+  function openUploadModal(){
+    upModal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    loginErr.hidden = true;
+    upMsg.hidden = true;
+    if (!sbClient){
+      loginErr.textContent = 'Supabase client could not initialize.';
+      loginErr.hidden = false;
+    }
+    if (currentUser){
+      populateAlbumSelect();
+    } else {
+      setTimeout(function(){ $('#adminEmail').focus(); }, 40);
+    }
+  }
+
+  function closeUploadModal(){
+    upModal.hidden = true;
+    if (!lbOpen) document.body.style.overflow = '';
+  }
+
+  $('#navUpload').addEventListener('click', openUploadModal);
+  $('#bottomUpload').addEventListener('click', openUploadModal);
+  $('#upClose').addEventListener('click', closeUploadModal);
+  $('#upBackdrop').addEventListener('click', closeUploadModal);
+
+  loginForm.addEventListener('submit', async function(e){
+    e.preventDefault();
+    if (!sbClient) return;
+    loginErr.hidden = true;
+    var btn = $('#loginBtn');
+    btn.disabled = true;
+    btn.textContent = 'Checking password...';
+    try {
+      var res = await sbClient.auth.signInWithPassword({
+        email: $('#adminEmail').value.trim(),
+        password: $('#adminPass').value
+      });
+      if (res.error) throw res.error;
+      $('#adminPass').value = '';
+      updateAuthUI(res.data.user);
+    } catch (err) {
+      loginErr.textContent = err.message || 'Invalid email or password.';
+      loginErr.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Unlock Uploader';
+    }
+  });
+
+  $('#logoutBtn').addEventListener('click', async function(){
+    if (sbClient) await sbClient.auth.signOut();
+    updateAuthUI(null);
+  });
+
+  function handleSelectedFiles(fileList){
+    queuedFiles = Array.from(fileList || []).filter(function(f){ return f.type && f.type.startsWith('image/'); });
+    previewStrip.innerHTML = '';
+    if (!queuedFiles.length){
+      previewStrip.hidden = true;
+      uploadBtn.disabled = true;
+      $('#dropTitle').textContent = 'Choose photos or drag & drop';
+      return;
+    }
+    $('#dropTitle').textContent = queuedFiles.length + (queuedFiles.length === 1 ? ' photo selected' : ' photos selected');
+    previewStrip.hidden = false;
+    uploadBtn.disabled = false;
+    queuedFiles.slice(0, 20).forEach(function(file){
+      var url = URL.createObjectURL(file);
+      var im = document.createElement('img');
+      im.src = url;
+      im.onload = function(){ URL.revokeObjectURL(url); };
+      previewStrip.appendChild(im);
+    });
+  }
+
+  fileInput.addEventListener('change', function(){ handleSelectedFiles(fileInput.files); });
+  ['dragenter', 'dragover'].forEach(function(ev){
+    dropzone.addEventListener(ev, function(e){ e.preventDefault(); dropzone.classList.add('over'); });
+  });
+  ['dragleave', 'drop'].forEach(function(ev){
+    dropzone.addEventListener(ev, function(e){ e.preventDefault(); dropzone.classList.remove('over'); });
+  });
+  dropzone.addEventListener('drop', function(e){
+    if (e.dataTransfer && e.dataTransfer.files) handleSelectedFiles(e.dataTransfer.files);
+  });
+
+  function processImageFile(file){
+    return new Promise(function(resolve, reject){
+      var url = URL.createObjectURL(file);
+      var image = new Image();
+      image.onload = function(){
+        var w = image.naturalWidth || 1200;
+        var h = image.naturalHeight || 800;
+        var maxThumb = 600;
+        var scale = Math.min(1, maxThumb / Math.max(w, h));
+        var tw = Math.max(1, Math.round(w * scale));
+        var th = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = tw;
+        canvas.height = th;
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0, tw, th);
+        URL.revokeObjectURL(url);
+        canvas.toBlob(function(thumbBlob){
+          resolve({ w: w, h: h, thumbBlob: thumbBlob || file });
+        }, 'image/jpeg', 0.82);
+      };
+      image.onerror = function(){
+        URL.revokeObjectURL(url);
+        reject(new Error('Could not read image ' + file.name));
+      };
+      image.src = url;
+    });
+  }
+
+  uploadForm.addEventListener('submit', async function(e){
+    e.preventDefault();
+    if (!sbClient || !currentUser || !queuedFiles.length) return;
+
+    upMsg.hidden = true;
+    uploadBtn.disabled = true;
+    var prog = $('#upProg');
+    var fill = $('#upProgFill');
+    var txt = $('#upProgTxt');
+    prog.hidden = false;
+    fill.style.width = '0%';
+
+    try {
+      var targetKey = albumMode.value;
+      if (targetKey === 'new'){
+        targetKey = albumDate.value;
+        var targetTitle = albumTitle.value.trim() || 'Randoms';
+        var fmt = formatDateParts(targetKey);
+        var albRes = await sbClient.from('albums').upsert({
+          key: targetKey,
+          short: fmt.short,
+          date: fmt.date,
+          title: targetTitle
+        }, { onConflict: 'key' });
+        if (albRes.error) throw albRes.error;
+      }
+
+      var existingAlb = ALBUMS.find(function(a){ return a.key === targetKey; });
+      var nextNum = existingAlb ? existingAlb.list.reduce(function(m, p){ return Math.max(m, p.n); }, 0) + 1 : 1;
+
+      for (var idx = 0; idx < queuedFiles.length; idx++){
+        var file = queuedFiles[idx];
+        txt.textContent = 'Processing & uploading ' + (idx + 1) + ' of ' + queuedFiles.length + '...';
+        var meta = await processImageFile(file);
+        var ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+        var stamp = Date.now() + '-' + idx;
+        var fullPath = targetKey + '/full-' + stamp + '.' + ext;
+        var thumbPath = targetKey + '/thumb-' + stamp + '.jpg';
+
+        var up1 = await sbClient.storage.from(BUCKET).upload(fullPath, file, { contentType: file.type || 'image/jpeg' });
+        if (up1.error) throw up1.error;
+
+        var up2 = await sbClient.storage.from(BUCKET).upload(thumbPath, meta.thumbBlob, { contentType: 'image/jpeg' });
+        if (up2.error) throw up2.error;
+
+        var fullUrl = sbClient.storage.from(BUCKET).getPublicUrl(fullPath).data.publicUrl;
+        var thumbUrl = sbClient.storage.from(BUCKET).getPublicUrl(thumbPath).data.publicUrl;
+
+        var ins = await sbClient.from('photos').insert({
+          album_key: targetKey,
+          num: nextNum + idx,
+          w: meta.w,
+          h: meta.h,
+          img_url: fullUrl,
+          thumb_url: thumbUrl
+        });
+        if (ins.error) throw ins.error;
+
+        fill.style.width = Math.round(((idx + 1) / queuedFiles.length) * 100) + '%';
+      }
+
+      txt.textContent = 'Done! Uploaded ' + queuedFiles.length + ' photos.';
+      upMsg.className = 'form-msg ok';
+      upMsg.textContent = 'Photos uploaded and added to the gallery!';
+      upMsg.hidden = false;
+
+      queuedFiles = [];
+      fileInput.value = '';
+      previewStrip.innerHTML = '';
+      previewStrip.hidden = true;
+      $('#dropTitle').textContent = 'Choose photos or drag & drop';
+
+      await syncFromSupabase(targetKey);
+      populateAlbumSelect();
+      setTimeout(function(){
+        prog.hidden = true;
+        closeUploadModal();
+      }, 900);
+    } catch (err) {
+      upMsg.className = 'form-msg err';
+      upMsg.textContent = err.message || 'Upload failed. Check your Supabase policies.';
+      upMsg.hidden = false;
+      uploadBtn.disabled = false;
+    }
+  });
+
+  /* ---------- Keyboard shortcuts ---------- */
   document.addEventListener('keydown', function(e){
+    if (!upModal.hidden){
+      if (e.key === 'Escape') closeUploadModal();
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (lbOpen){
       if (e.key === 'Escape') closeLB();
@@ -417,15 +818,52 @@
       else if (e.key === 'R') rotate(-1);
       else if (e.key === 'f' || e.key === 'F') $('#lbFull').click();
       else if (e.key === 'Tab'){
-        var f = lb.querySelectorAll('button'); var first = f[0], last = f[f.length - 1];
+        var f = Array.from(lb.querySelectorAll('button')).filter(function(b){ return !b.hidden; });
+        var first = f[0], last = f[f.length - 1];
         if (e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
       }
-    } else if ((e.key === 'r' || e.key === 'R') && !/INPUT|TEXTAREA/.test(e.target.tagName)) surprise();
+    } else if ((e.key === 'r' || e.key === 'R') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) surprise();
   });
 
-  head();
-  render();
+  /* ---------- Initial render & Supabase sync ---------- */
+  async function syncFromSupabase(selectKey){
+    if (!sbClient) return;
+    try {
+      var results = await Promise.all([
+        sbClient.from('albums').select('*').order('key', { ascending: false }),
+        sbClient.from('photos').select('*').order('num', { ascending: true })
+      ]);
+      var albRes = results[0];
+      var phoRes = results[1];
+      if (albRes.error) throw albRes.error;
+      if (phoRes.error) throw phoRes.error;
+
+      var activeKey = selectKey || (ALBUMS[A] && ALBUMS[A].key);
+      rebuildData(albRes.data, phoRes.data);
+      renderFan();
+      var nextIndex = ALBUMS.findIndex(function(a){ return a.key === activeKey; });
+      A = nextIndex >= 0 ? nextIndex : 0;
+      renderDayTabs();
+      setAlbum(A);
+    } catch (err) {
+      console.warn('Supabase sync skipped:', err.message || err);
+    }
+  }
+
+  renderFan();
+  renderDayTabs();
+  setAlbum(0);
   requestAnimationFrame(moveAll);
   window.addEventListener('load', moveAll);
+
+  if (sbClient){
+    sbClient.auth.getSession().then(function(res){
+      updateAuthUI(res.data && res.data.session ? res.data.session.user : null);
+    });
+    sbClient.auth.onAuthStateChange(function(_event, session){
+      updateAuthUI(session ? session.user : null);
+    });
+    syncFromSupabase();
+  }
 })();
