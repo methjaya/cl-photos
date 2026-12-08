@@ -101,7 +101,7 @@
         img: rp.img_url,
         thumb: rp.thumb_url || rp.img_url,
         remote: true,
-        hidden: !!rp.hidden
+        hidden: rp.hidden === true
       });
     });
 
@@ -115,7 +115,7 @@
       var hasVisible = false;
       alb.list.forEach(function(ph, idx){
         ph.i = idx;
-        if (!ph.hidden){
+        if (!ph.hidden || isAdmin()){
           ALL.push(ph);
           hasVisible = true;
         }
@@ -126,7 +126,7 @@
     });
 
     if (!ALBUMS.length && SEED_ALBUMS.length){
-      ALBUMS = SEED_ALBUMS;
+      rebuildData([], []);
     }
   }
 
@@ -159,7 +159,8 @@
   function visible(){
     return order.filter(function(i){
       var p = photos[i];
-      if (!p || p.hidden) return false;
+      if (!p) return false;
+      if (p.hidden && !isAdmin()) return false;
       if (onlyFav && !isFav(i)) return false;
       return true;
     });
@@ -171,21 +172,22 @@
   var eyeSvg = '<svg width="14" height="14"><use href="#i-eye"/></svg>';
   var trashSvg = '<svg width="14" height="14"><use href="#i-trash"/></svg>';
 
-  /* ---------- main screen gallery (public view only) ---------- */
+  /* ---------- home screen gallery ---------- */
   function tileHTML(i, pos){
     var p = photos[i];
     var big = view === 'mosaic' && !p.tall && pos % 7 === 0;
-    var cls = 'tile' + (big ? ' big' : '') + (p.tall3 ? ' tall3' : (p.tall ? ' tall' : ''));
+    var cls = 'tile' + (big ? ' big' : '') + (p.tall3 ? ' tall3' : (p.tall ? ' tall' : '')) + (p.hidden && isAdmin() ? ' is-hidden' : '');
     var src = big ? full(i) : thumb(i);
     var on = isFav(i);
     return '<figure class="' + cls + '" data-i="' + i + '" style="--d:' + Math.min(pos, 18) + '">' +
       '<div class="card" tabindex="0" role="button" aria-label="Open photo ' + p.n + '">' +
       '<img src="' + src + '" alt="Office photo ' + p.n + ' from ' + p.album.date + '" loading="lazy" draggable="false">' + dtag(p) +
+      (p.hidden && isAdmin() ? '<span class="hidden-pill">Hidden</span>' : '') +
       '<button class="heart" type="button" aria-label="Favorite photo ' + p.n + '" aria-pressed="' + on + '">' + heartSvg + '</button>' +
       '<span class="no">No. ' + pad(p.n) + '</span></div></figure>';
   }
-  function favCount(){ var n = 0; photos.forEach(function(p, i){ if (!p.hidden && isFav(i)) n++; }); return n; }
-  function visibleTotal(){ var n = 0; photos.forEach(function(p){ if (!p.hidden) n++; }); return n; }
+  function favCount(){ var n = 0; photos.forEach(function(p, i){ if ((!p.hidden || isAdmin()) && isFav(i)) n++; }); return n; }
+  function visibleTotal(){ var n = 0; photos.forEach(function(p){ if (!p.hidden || isAdmin()) n++; }); return n; }
 
   function render(){
     var list = visible();
@@ -478,7 +480,7 @@
     var big = new Image();
     big.onload = function(){ if (cur === i) img.src = big.src; };
     big.src = full(i);
-    $('#lbCount').textContent = ALBUMS[A].short + '  ' + pad(k + 1) + ' / ' + pad(list.length) + '   No. ' + pad(p.n);
+    $('#lbCount').textContent = ALBUMS[A].short + '  ' + pad(k + 1) + ' / ' + pad(list.length) + '   No. ' + pad(p.n) + (p.hidden && isAdmin() ? '  (Hidden)' : '');
     $('#lbFav').setAttribute('aria-pressed', isFav(i));
     strip.querySelectorAll('button').forEach(function(b, n){ b.setAttribute('aria-current', n === k); });
     var b = strip.children[k];
@@ -646,7 +648,7 @@
           '<img class="manage-thumb" src="' + p.thumb + '" alt="">' +
           '<div class="manage-info">' +
             '<b>No. ' + pad(p.n) + '</b>' +
-            '<span>' + (p.hidden ? 'Hidden from public' : 'Visible on main screen') + '</span>' +
+            '<span>' + (p.hidden ? 'Hidden from public' : 'Visible on home screen') + '</span>' +
           '</div>' +
         '</div>' +
         '<div class="manage-acts">' +
