@@ -52,8 +52,8 @@
       <a class="btn primary" href="#album">Open the album</a>
       <button class="btn ghost" id="heroSurprise" type="button">Surprise me</button>
     </div>
-    <div class="fan" id="fan" aria-label="A few random photos"></div>
-    <p class="hint">Move your mouse over the stack. Press <kbd>R</kbd> anywhere for a random photo.</p>
+    <div class="fan" id="fan" aria-label="A few random moments"></div>
+    <p class="hint">Move your mouse over the stack. Press <kbd>R</kbd> anywhere for a random moment.</p>
   </div>
 </header>
 
@@ -61,14 +61,14 @@
 <section class="album" id="album">
   <div class="wrap">
     <div class="days-row">
-      <div class="seg" role="group" aria-label="Choose a day" id="daySeg"></div>
+      <div class="seg" role="group" aria-label="Choose an album" id="daySeg"></div>
     </div>
     <div class="album-head" id="albHead">
       <div>
-        <h2 id="albTitle">Randoms</h2>
+        <h2><a class="title-link" id="albTitleLink" href="#album" title="Direct link to this album"><span id="albTitle">Randoms</span></a></h2>
         <p class="meta">
-          <span class="tag" id="albTag">Latest</span><a class="date-link" id="albDateLink" href="#album" title="Direct link to this day's album"><span id="albDate"></span></a> &middot; <span id="count"></span>
-          <button class="copy-day" id="copyDayLink" type="button" title="Copy direct link to this date"><svg width="13" height="13"><use href="#i-link"/></svg><span id="copyDayTxt">Copy link</span></button>
+          <span class="tag" id="albTag">Latest</span><span id="albDate"></span> &middot; <span id="count"></span>
+          <button class="copy-day" id="copyDayLink" type="button" title="Copy direct link to this album"><svg width="13" height="13"><use href="#i-link"/></svg><span id="copyDayTxt">Copy link</span></button>
         </p>
       </div>
       <div class="tools">
@@ -87,14 +87,14 @@
 
     <div class="next">
       <div><b>The next random day</b><span>Another album goes here when the office does something worth keeping.</span></div>
-      <button class="btn ghost" id="bottomUpload" type="button"><svg width="16" height="16"><use href="#i-up"/></svg>Manage / Add photos</button>
+      <button class="btn ghost" id="bottomUpload" type="button"><svg width="16" height="16"><use href="#i-up"/></svg>Manage / Add media</button>
     </div>
   </div>
 </section>
 </main>
 <footer><div class="wrap"><span>CL Randoms</span><span>Hearts are saved on this device only.</span></div></footer>
 
-<!-- Password-protected Admin Modal (Upload + Hide/Unhide/Delete) -->
+<!-- Password-protected Admin Modal (Upload Photos & Videos + Hide/Unhide/Delete) -->
 <div class="modal" id="upModal" role="dialog" aria-modal="true" aria-labelledby="upHeading" hidden>
   <div class="modal-backdrop" id="upBackdrop"></div>
   <div class="modal-card">
@@ -108,7 +108,7 @@
 
     <!-- Login View -->
     <form class="modal-body" id="loginForm">
-      <p class="modal-desc">Sign in with your Supabase admin email and password to upload, hide/unhide, or delete photos.</p>
+      <p class="modal-desc">Sign in with your Supabase admin email and password to upload photos or videos, hide/unhide items, or delete them.</p>
       <label class="field">
         <span>Admin Email</span>
         <input type="email" id="adminEmail" required autocomplete="username" placeholder="admin@example.com">
@@ -131,17 +131,17 @@
       </div>
 
       <div class="admin-tabs" role="tablist">
-        <button type="button" class="admin-tab" id="tabUpload" role="tab" aria-selected="true">Upload Photos</button>
-        <button type="button" class="admin-tab" id="tabManage" role="tab" aria-selected="false">Hide / Delete Photos</button>
+        <button type="button" class="admin-tab" id="tabUpload" role="tab" aria-selected="true">Upload Photos / Videos</button>
+        <button type="button" class="admin-tab" id="tabManage" role="tab" aria-selected="false">Hide / Delete Media</button>
       </div>
 
       <!-- Tab 1: Upload Form -->
       <form class="admin-pane" id="uploadForm">
         <div class="field-row">
           <label class="field">
-            <span>Day Folder</span>
+            <span>Album</span>
             <select id="albumMode">
-              <option value="new">+ Create a new day</option>
+              <option value="new">+ Create a new album</option>
             </select>
           </label>
           <label class="field" id="dateField">
@@ -151,22 +151,22 @@
         </div>
 
         <label class="field" id="titleField">
-          <span>Album Title</span>
+          <span>Album Name (used in shareable URL)</span>
           <input type="text" id="albumTitle" placeholder="e.g. Friday Lunch @CL" maxlength="60" required>
         </label>
 
         <label class="dropzone" id="dropzone" for="fileInput">
-          <input type="file" id="fileInput" accept="image/*" multiple hidden>
+          <input type="file" id="fileInput" accept="image/*,video/*" multiple hidden>
           <svg width="28" height="28"><use href="#i-up"/></svg>
-          <b id="dropTitle">Choose photos or drag &amp; drop</b>
-          <span id="dropSub">JPG, PNG, WebP or HEIC &middot; Thumbnails generated automatically</span>
+          <b id="dropTitle">Choose photos or videos, or drag &amp; drop</b>
+          <span id="dropSub">Images &amp; Videos (MP4, WebM, MOV) &middot; Videos auto-compressed to 720p</span>
         </label>
 
         <div class="preview-strip" id="previewStrip" hidden></div>
 
         <div class="up-prog" id="upProg" hidden>
           <div class="up-prog-bar"><span id="upProgFill"></span></div>
-          <span class="up-prog-txt" id="upProgTxt">Uploading 0 / 0...</span>
+          <span class="up-prog-txt" id="upProgTxt">Processing 0 / 0...</span>
         </div>
 
         <p class="form-msg" id="upMsg" hidden></p>
@@ -176,11 +176,11 @@
         </div>
       </form>
 
-      <!-- Tab 2: Manage Photos (Hide / Unhide / Delete) -->
+      <!-- Tab 2: Manage Media (Hide / Unhide / Delete) -->
       <div class="admin-pane" id="managePane" hidden>
         <div class="field-row" style="align-items:flex-end">
           <label class="field">
-            <span>Select Day to Manage</span>
+            <span>Select Album to Manage</span>
             <select id="manageAlbumSelect"></select>
           </label>
           <button type="button" class="m-btn" id="copyManageDayLink" style="height:44px;padding:0 14px"><svg width="14" height="14"><use href="#i-link"/></svg><span id="copyManageTxt">Copy Link</span></button>
@@ -192,8 +192,8 @@
   </div>
 </div>
 
-<!-- Lightbox -->
-<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Photo viewer">
+<!-- Lightbox (supports both Photos and Videos) -->
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Media viewer">
   <div class="lb-bar" id="lbBar"></div>
   <div class="lb-top">
     <div class="lb-count" id="lbCount"></div>
@@ -207,9 +207,10 @@
     </div>
   </div>
   <div class="stage" id="stage">
-    <button class="nv l" id="lbPrev" type="button" aria-label="Previous photo"><svg><use href="#i-l"/></svg></button>
+    <button class="nv l" id="lbPrev" type="button" aria-label="Previous"><svg><use href="#i-l"/></svg></button>
     <img id="lbImg" alt="">
-    <button class="nv r" id="lbNext" type="button" aria-label="Next photo"><svg><use href="#i-r"/></svg></button>
+    <video id="lbVid" controls playsinline hidden></video>
+    <button class="nv r" id="lbNext" type="button" aria-label="Next"><svg><use href="#i-r"/></svg></button>
   </div>
   <div class="strip" id="strip"></div>
 </div>
