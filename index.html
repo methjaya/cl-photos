@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
-<title>CL-Randoms</title>
+<title>CL Randoms</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='36' r='24' fill='%2334c759'/%3E%3Ccircle cx='20' cy='16' r='10' fill='%2334c759'/%3E%3Ccircle cx='44' cy='16' r='10' fill='%2334c759'/%3E%3Ccircle cx='20' cy='16' r='6.5' fill='%23fff'/%3E%3Ccircle cx='44' cy='16' r='6.5' fill='%23fff'/%3E%3Ccircle cx='18' cy='15' r='3.5' fill='%231d1d1f'/%3E%3Ccircle cx='46' cy='17' r='3.5' fill='%231d1d1f'/%3E%3Cellipse cx='32' cy='41' rx='18' ry='13' fill='%23a8f0b8'/%3E%3Ccircle cx='15' cy='36' r='3.5' fill='%23ff375f' opacity='.45'/%3E%3Ccircle cx='49' cy='36' r='3.5' fill='%23ff375f' opacity='.45'/%3E%3Cpath d='M21 41q11 10 22 0' stroke='%231d1d1f' stroke-width='3.2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -424,7 +424,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
           <input type="file" id="fileInput" accept="image/*,video/*,.mp4,.mov,.webm,.m4v" multiple hidden>
           <svg width="28" height="28"><use href="#i-up"/></svg>
           <b id="dropTitle">Choose photos or videos, or drag &amp; drop</b>
-          <span id="dropSub">Images &amp; Videos (MP4, WebM, MOV) &middot; Videos auto-compressed to 720p</span>
+          <span id="dropSub">Images &amp; Videos (MP4, WebM, MOV) &middot; Middle scene used as cover &amp; 720p compressed</span>
         </label>
 
         <div class="preview-strip" id="previewStrip" hidden></div>
@@ -742,7 +742,7 @@ window.ALBUMS = [
       }
       var id = 'p' + pad(rp.num);
       var ratio = (rp.w || 1200) / (rp.h || 800);
-      var isVid = rp.media_type === 'video' || /\.(mp4|webm|mov|m4v|ogg|avi|mkv)(\?|$)/i.test(rp.img_url || '');
+      var isVid = rp.media_type === 'video' || /\.(mp4|webm|mov|m4v|ogg|avi|mkv|3gp)(\?|$)/i.test(rp.img_url || '');
       alb.list.push({
         i: alb.list.length,
         id: id,
@@ -1589,7 +1589,17 @@ window.ALBUMS = [
         v.src = url;
         v.muted = true;
         v.playsInline = true;
-        v.onloadeddata = function(){ URL.revokeObjectURL(url); };
+        v.preload = 'metadata';
+        v.onloadedmetadata = function(){
+          var d = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+          if (d > 0){
+            try { v.currentTime = d * 0.5; } catch(e) {}
+          }
+        };
+        v.onseeked = function(){ URL.revokeObjectURL(url); };
+        v.onloadeddata = function(){
+          if (!isFinite(v.duration) || v.duration <= 0) URL.revokeObjectURL(url);
+        };
         box.appendChild(v);
         var tag = document.createElement('span');
         tag.className = 'pv-tag';
@@ -1679,7 +1689,7 @@ window.ALBUMS = [
     });
   }
 
-  /* Browser-based free video compressor (720p max dimension, ~1.4 Mbps + JPEG poster thumbnail + timeout fallback) */
+  /* Browser-based free video compressor + middle-scene cover thumbnail capture */
   function processVideoFile(file, onProgress){
     return new Promise(function(resolve){
       var settled = false;
@@ -1694,7 +1704,7 @@ window.ALBUMS = [
 
       var url = URL.createObjectURL(file);
       var video = document.createElement('video');
-      video.preload = 'metadata';
+      video.preload = 'auto';
       video.muted = true;
       video.playsInline = true;
       video.src = url;
@@ -1726,6 +1736,9 @@ window.ALBUMS = [
         var scale = Math.min(1, maxDim / Math.max(rawW, rawH));
         var outW = Math.max(2, Math.floor((rawW * scale) / 2) * 2);
         var outH = Math.max(2, Math.floor((rawH * scale) / 2) * 2);
+
+        /* Seek to the exact middle scene (50% duration) for the album cover thumbnail */
+        var midTime = dur > 0 ? Math.max(0.05, Math.min(dur - 0.05, dur * 0.5)) : 1.0;
 
         var seekDone = false;
         function capturePosterAndCompress(){
@@ -1860,12 +1873,14 @@ window.ALBUMS = [
             video.onended = function(){
               if (recorder.state !== 'inactive') recorder.stop();
             };
-          }, 'image/jpeg', 0.82);
+          }, 'image/jpeg', 0.85);
         }
 
-        video.onseeked = capturePosterAndCompress;
-        setTimeout(capturePosterAndCompress, 1200);
-        try { video.currentTime = Math.min(0.4, dur > 0 ? dur * 0.1 : 0); } catch(e) { capturePosterAndCompress(); }
+        video.onseeked = function(){
+          requestAnimationFrame(capturePosterAndCompress);
+        };
+        setTimeout(capturePosterAndCompress, 2200);
+        try { video.currentTime = midTime; } catch(e) { capturePosterAndCompress(); }
       };
 
       video.onerror = function(){
@@ -1922,7 +1937,7 @@ window.ALBUMS = [
       for (var idx = 0; idx < queuedFiles.length; idx++){
         var file = queuedFiles[idx];
         var isVid = isVideoFile(file);
-        txt.textContent = (isVid ? 'Compressing video ' : 'Processing photo ') + (idx + 1) + ' of ' + queuedFiles.length + '...';
+        txt.textContent = (isVid ? 'Capturing cover & compressing video ' : 'Processing photo ') + (idx + 1) + ' of ' + queuedFiles.length + '...';
 
         var meta = isVid
           ? await processVideoFile(file, function(pct){
