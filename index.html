@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">`
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
-<title>CL Randoms</title>
+<title>CL-Randoms</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='36' r='24' fill='%2334c759'/%3E%3Ccircle cx='20' cy='16' r='10' fill='%2334c759'/%3E%3Ccircle cx='44' cy='16' r='10' fill='%2334c759'/%3E%3Ccircle cx='20' cy='16' r='6.5' fill='%23fff'/%3E%3Ccircle cx='44' cy='16' r='6.5' fill='%23fff'/%3E%3Ccircle cx='18' cy='15' r='3.5' fill='%231d1d1f'/%3E%3Ccircle cx='46' cy='17' r='3.5' fill='%231d1d1f'/%3E%3Cellipse cx='32' cy='41' rx='18' ry='13' fill='%23a8f0b8'/%3E%3Ccircle cx='15' cy='36' r='3.5' fill='%23ff375f' opacity='.45'/%3E%3Ccircle cx='49' cy='36' r='3.5' fill='%23ff375f' opacity='.45'/%3E%3Cpath d='M21 41q11 10 22 0' stroke='%231d1d1f' stroke-width='3.2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -195,6 +195,10 @@ footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
 .burst{position:fixed;z-index:200;pointer-events:none;color:var(--heart);animation:rise 1s ease-out forwards}
 @keyframes rise{to{transform:translate(var(--bx),var(--by)) scale(1.6);opacity:0}}
 
+/* toast notification */
+.toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,16px);z-index:220;padding:10px 18px;border-radius:980px;background:rgba(29,29,31,.92);color:#fff;font-size:.86rem;font-weight:600;box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;backdrop-filter:blur(12px)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
 /* password & admin modal */
 .modal{position:fixed;inset:0;z-index:110;display:grid;place-items:center;padding:16px}
 .modal[hidden]{display:none}
@@ -256,7 +260,6 @@ footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
 .manage-acts{display:flex;gap:6px;flex:none}
 .m-btn{padding:6px 11px;border-radius:980px;font-size:.78rem;font-weight:600;display:inline-flex;align-items:center;gap:5px;background:var(--card);border:1px solid var(--line);color:var(--fg);transition:.18s}
 .m-btn:hover{filter:brightness(.96)}
-.m-btn.copied{background:var(--accent);border-color:transparent;color:#fff}
 .m-btn.unhide{background:var(--g4);border-color:transparent;color:#1d1d1f}
 .m-btn.del{color:var(--heart)}
 .m-btn.del:hover{background:var(--heart);border-color:transparent;color:#fff}
@@ -290,6 +293,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
 </svg>
 
 <div class="glow" id="glow" aria-hidden="true"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <nav>
   <div class="wrap">
@@ -412,12 +416,12 @@ footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
         </div>
 
         <label class="field" id="titleField">
-          <span>Album Name (used in shareable URL)</span>
-          <input type="text" id="albumTitle" placeholder="e.g. easten wokkk" maxlength="60" required>
+          <span>Album Name (used in shareable URL like #easten_wokkk)</span>
+          <input type="text" id="albumTitle" placeholder="e.g. Easten Wokkk" maxlength="60" required>
         </label>
 
         <label class="dropzone" id="dropzone" for="fileInput">
-          <input type="file" id="fileInput" accept="image/*,video/*" multiple hidden>
+          <input type="file" id="fileInput" accept="image/*,video/*,.mp4,.mov,.webm,.m4v" multiple hidden>
           <svg width="28" height="28"><use href="#i-up"/></svg>
           <b id="dropTitle">Choose photos or videos, or drag &amp; drop</b>
           <span id="dropSub">Images &amp; Videos (MP4, WebM, MOV) &middot; Videos auto-compressed to 720p</span>
@@ -478,7 +482,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';document.head.appendChild(s);"></script>
 <script>
-/* Local seed albums (newest first) */
+/* Local seed albums */
 window.ALBUMS = [
  {
   "key": "2026-11-16",
@@ -507,7 +511,6 @@ window.ALBUMS = [
   var sbClient = null;
   var currentUser = null;
 
-  /* Safe storage + no-op lock so Supabase Auth works on file://, localhost, and live web */
   var memStore = {};
   var safeStorage = {
     getItem: function(k){
@@ -546,6 +549,16 @@ window.ALBUMS = [
   function pad(n){ return (n < 10 ? '0' : '') + n; }
   function $(s){ return document.querySelector(s); }
 
+  var toastTimer = null;
+  function showToast(msg){
+    var t = $('#toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 2200);
+  }
+
   function formatDuration(sec){
     var s = Math.max(0, Math.round(Number(sec) || 0));
     var m = Math.floor(s / 60);
@@ -553,7 +566,7 @@ window.ALBUMS = [
     return m + ':' + (r < 10 ? '0' : '') + r;
   }
 
-  /* ---------- Album Name Slug & Hash URL Routing (https://cl.sahansa.uk/#easten_wokkk) ---------- */
+  /* ---------- Album Name Slug & Hash Routing (#easten_wokkk) ---------- */
   function slugifyTitle(title){
     var slug = String(title || '')
       .toLowerCase()
@@ -603,56 +616,54 @@ window.ALBUMS = [
 
   function buildAlbumUrl(alb){
     var slug = (alb && alb.slug) ? alb.slug : slugifyTitle(alb && alb.title);
-    try {
-      var origin = (window.location.origin && window.location.origin !== 'null')
-        ? window.location.origin
-        : 'https://cl.sahansa.uk';
-      var path = (window.location.protocol === 'file:') ? '/' : (window.location.pathname || '/');
-      return origin + path + '#' + slug;
-    } catch(e) {
-      return 'https://cl.sahansa.uk/#' + slug;
-    }
+    var base = window.location.origin && window.location.origin !== 'null'
+      ? (window.location.origin + window.location.pathname)
+      : window.location.href.split('#')[0].split('?')[0];
+    return base + '#' + slug;
   }
 
   function syncUrlToAlbum(alb){
-    if (!alb || !window.history || !window.history.replaceState) return;
+    if (!alb) return;
+    var targetHash = '#' + alb.slug;
     try {
-      var url = new URL(window.location.href);
-      url.search = '';
-      url.hash = '#' + alb.slug;
-      window.history.replaceState({ album: alb.slug }, '', url.toString());
-    } catch(e) {}
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState({ album: alb.slug }, '', targetHash);
+      } else {
+        window.location.hash = alb.slug;
+      }
+    } catch(e) {
+      try { window.location.hash = alb.slug; } catch(err) {}
+    }
   }
 
-  function fallbackCopyExec(text, hostEl){
-    var parent = hostEl || document.body;
-    var ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.left = '0';
-    ta.style.top = '0';
-    ta.style.opacity = '0.01';
-    ta.style.fontSize = '16px';
-    parent.appendChild(ta);
-    ta.focus();
-    ta.select();
-    try { ta.setSelectionRange(0, text.length); } catch(e) {}
-    var ok = false;
-    try { ok = document.execCommand('copy'); } catch(e) { ok = false; }
-    ta.remove();
-    return ok;
-  }
+  function copyTextToClipboard(text, containerEl){
+    function fallbackCopy(){
+      var host = containerEl || document.body;
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '0';
+      ta.style.opacity = '0.01';
+      host.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch(e) {}
+      ta.remove();
+      return ok;
+    }
 
-  function copyTextToClipboard(text, hostEl){
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       return navigator.clipboard.writeText(text).then(function(){
         return true;
       }).catch(function(){
-        return fallbackCopyExec(text, hostEl);
+        return fallbackCopy();
       });
     }
-    return Promise.resolve(fallbackCopyExec(text, hostEl));
+    return Promise.resolve(fallbackCopy());
   }
 
   function formatDateParts(isoDate){
@@ -731,7 +742,7 @@ window.ALBUMS = [
       }
       var id = 'p' + pad(rp.num);
       var ratio = (rp.w || 1200) / (rp.h || 800);
-      var isVid = rp.media_type === 'video' || /\.(mp4|webm|mov|ogg)(\?|$)/i.test(rp.img_url || '');
+      var isVid = rp.media_type === 'video' || /\.(mp4|webm|mov|m4v|ogg|avi|mkv)(\?|$)/i.test(rp.img_url || '');
       alb.list.push({
         i: alb.list.length,
         id: id,
@@ -752,7 +763,6 @@ window.ALBUMS = [
       });
     });
 
-    /* Sort newest date key first so index 0 is always the Latest album */
     orderKeys.sort(function(a, b){ return String(b).localeCompare(String(a)); });
     var nextAlbums = [];
     var nextAll = [];
@@ -989,7 +999,7 @@ window.ALBUMS = [
     }
   }
 
-  /* ---------- controls & albums (name-based shareable URLs) ---------- */
+  /* ---------- controls & albums (#album_name hash links) ---------- */
   var seg = $('#seg'), segThumb = $('#segThumb');
   var daySeg = $('#daySeg'), dayThumb = null;
   function moveThumb(sg, th){
@@ -1047,20 +1057,23 @@ window.ALBUMS = [
     if (idx !== A) setAlbum(idx, true);
   });
 
-  $('#copyDayLink').addEventListener('click', function(){
+  $('#copyDayLink').addEventListener('click', function(e){
+    e.preventDefault();
+    e.stopPropagation();
     var a = ALBUMS[A];
     if (!a) return;
+    syncUrlToAlbum(a);
+    var shareUrl = buildAlbumUrl(a);
     var btn = this;
     var txt = $('#copyDayTxt');
-    var linkUrl = buildAlbumUrl(a);
-    copyTextToClipboard(linkUrl, document.body).then(function(){
-      syncUrlToAlbum(a);
+    copyTextToClipboard(shareUrl, btn.parentElement).then(function(){
       btn.classList.add('copied');
-      txt.textContent = 'Copied #' + a.slug;
+      txt.textContent = 'Copied!';
+      showToast('Copied #' + a.slug);
       setTimeout(function(){
         btn.classList.remove('copied');
         txt.textContent = 'Copy link';
-      }, 2200);
+      }, 1800);
     });
   });
 
@@ -1359,20 +1372,18 @@ window.ALBUMS = [
   albumMode.addEventListener('change', toggleNewDayFields);
   manageAlbumSelect.addEventListener('change', renderManageList);
 
-  $('#copyManageDayLink').addEventListener('click', function(){
+  $('#copyManageDayLink').addEventListener('click', function(e){
+    e.preventDefault();
+    e.stopPropagation();
     var key = manageAlbumSelect.value;
     var alb = ALBUMS.find(function(a){ return a.key === key; });
     if (!alb) return;
-    var btn = this;
+    var shareUrl = buildAlbumUrl(alb);
     var txt = $('#copyManageTxt');
-    var linkUrl = buildAlbumUrl(alb);
-    copyTextToClipboard(linkUrl, $('.modal-card') || document.body).then(function(){
-      btn.classList.add('copied');
-      txt.textContent = 'Copied #' + alb.slug;
-      setTimeout(function(){
-        btn.classList.remove('copied');
-        txt.textContent = 'Copy Link';
-      }, 2200);
+    copyTextToClipboard(shareUrl, this.parentElement).then(function(){
+      txt.textContent = 'Copied!';
+      showToast('Copied #' + alb.slug);
+      setTimeout(function(){ txt.textContent = 'Copy Link'; }, 1800);
     });
   });
 
@@ -1546,7 +1557,7 @@ window.ALBUMS = [
   });
 
   function isVideoFile(file){
-    return file && ((file.type && file.type.startsWith('video/')) || /\.(mp4|webm|mov|m4v|avi|mkv)$/i.test(file.name || ''));
+    return file && ((file.type && file.type.startsWith('video/')) || /\.(mp4|webm|mov|m4v|avi|mkv|3gp)$/i.test(file.name || ''));
   }
 
   function handleSelectedFiles(fileList){
@@ -1605,6 +1616,30 @@ window.ALBUMS = [
     if (e.dataTransfer && e.dataTransfer.files) handleSelectedFiles(e.dataTransfer.files);
   });
 
+  function makeFallbackVideoPoster(w, h){
+    return new Promise(function(resolve){
+      var canvas = document.createElement('canvas');
+      canvas.width = w || 600;
+      canvas.height = h || 400;
+      var ctx = canvas.getContext('2d');
+      var grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      grad.addColorStop(0, '#0a84ff');
+      grad.addColorStop(0.5, '#bf5af2');
+      grad.addColorStop(1, '#ff375f');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath();
+      var cx = canvas.width / 2, cy = canvas.height / 2, r = Math.min(canvas.width, canvas.height) * 0.14;
+      ctx.moveTo(cx - r * 0.6, cy - r);
+      ctx.lineTo(cx + r, cy);
+      ctx.lineTo(cx - r * 0.6, cy + r);
+      ctx.closePath();
+      ctx.fill();
+      canvas.toBlob(function(blob){ resolve(blob); }, 'image/jpeg', 0.85);
+    });
+  }
+
   function processImageFile(file){
     return new Promise(function(resolve, reject){
       var url = URL.createObjectURL(file);
@@ -1644,9 +1679,19 @@ window.ALBUMS = [
     });
   }
 
-  /* Free browser-side video compressor (720p max dimension, ~1.4 Mbps WebM/MP4 + JPEG poster thumbnail) */
+  /* Browser-based free video compressor (720p max dimension, ~1.4 Mbps + JPEG poster thumbnail + timeout fallback) */
   function processVideoFile(file, onProgress){
-    return new Promise(function(resolve, reject){
+    return new Promise(function(resolve){
+      var settled = false;
+      var rawExt = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+      var rawMime = file.type || (rawExt === 'mov' ? 'video/quicktime' : 'video/' + rawExt);
+
+      function finish(result){
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      }
+
       var url = URL.createObjectURL(file);
       var video = document.createElement('video');
       video.preload = 'metadata';
@@ -1654,22 +1699,38 @@ window.ALBUMS = [
       video.playsInline = true;
       video.src = url;
 
+      /* Safety fallback if browser cannot decode metadata (e.g., HEVC .MOV on Windows Chrome) */
+      var metaTimeout = setTimeout(function(){
+        URL.revokeObjectURL(url);
+        makeFallbackVideoPoster(600, 400).then(function(posterBlob){
+          finish({
+            mediaType: 'video',
+            w: 1280,
+            h: 720,
+            duration: 0,
+            mainBlob: file,
+            mainExt: rawExt,
+            mainMime: rawMime,
+            thumbBlob: posterBlob
+          });
+        });
+      }, 6000);
+
       video.onloadedmetadata = function(){
+        clearTimeout(metaTimeout);
         var rawW = video.videoWidth || 1280;
         var rawH = video.videoHeight || 720;
-        var dur = video.duration || 0;
+        var dur = isFinite(video.duration) ? video.duration : 0;
 
-        /* Scale down to max 720px on longest edge (even dimensions for codecs) */
         var maxDim = 720;
         var scale = Math.min(1, maxDim / Math.max(rawW, rawH));
         var outW = Math.max(2, Math.floor((rawW * scale) / 2) * 2);
         var outH = Math.max(2, Math.floor((rawH * scale) / 2) * 2);
 
-        /* Seek slightly in to grab a crisp poster frame */
-        video.currentTime = Math.min(0.4, dur > 0 ? dur * 0.1 : 0);
-
-        video.onseeked = function(){
-          video.onseeked = null;
+        var seekDone = false;
+        function capturePosterAndCompress(){
+          if (seekDone) return;
+          seekDone = true;
           var thumbScale = Math.min(1, 600 / Math.max(rawW, rawH));
           var tw = Math.max(1, Math.round(rawW * thumbScale));
           var th = Math.max(1, Math.round(rawH * thumbScale));
@@ -1679,24 +1740,22 @@ window.ALBUMS = [
           tCanvas.getContext('2d').drawImage(video, 0, 0, tw, th);
 
           tCanvas.toBlob(function(thumbBlob){
-            /* If MediaRecorder is unsupported or file is already tiny (< 2.5 MB), upload directly */
-            if (typeof MediaRecorder === 'undefined' || file.size <= 2.5 * 1024 * 1024){
+            /* Upload directly if already compact (<= 3 MB) or MediaRecorder unsupported */
+            if (typeof MediaRecorder === 'undefined' || file.size <= 3 * 1024 * 1024){
               URL.revokeObjectURL(url);
-              var rawExt = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
-              resolve({
+              finish({
                 mediaType: 'video',
                 w: rawW,
                 h: rawH,
                 duration: dur,
                 mainBlob: file,
                 mainExt: rawExt,
-                mainMime: file.type || 'video/mp4',
+                mainMime: rawMime,
                 thumbBlob: thumbBlob
               });
               return;
             }
 
-            /* Compress via Canvas + MediaRecorder */
             var mimeCandidates = [
               'video/webm;codecs=vp9,opus',
               'video/webm;codecs=vp8,opus',
@@ -1712,15 +1771,14 @@ window.ALBUMS = [
             }
             if (!chosenMime){
               URL.revokeObjectURL(url);
-              var fallbackExt = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
-              resolve({
+              finish({
                 mediaType: 'video',
                 w: rawW,
                 h: rawH,
                 duration: dur,
                 mainBlob: file,
-                mainExt: fallbackExt,
-                mainMime: file.type || 'video/mp4',
+                mainExt: rawExt,
+                mainMime: rawMime,
                 thumbBlob: thumbBlob
               });
               return;
@@ -1732,11 +1790,16 @@ window.ALBUMS = [
             var cCtx = cCanvas.getContext('2d');
             var stream = cCanvas.captureStream(30);
 
-            /* Preserve audio track if browser supports captureStream on video element */
+            /* Route audio silently into the recording stream without playing aloud */
+            var audioCtx = null;
             try {
-              var vStream = video.captureStream ? video.captureStream() : (video.mozCaptureStream ? video.mozCaptureStream() : null);
-              if (vStream){
-                vStream.getAudioTracks().forEach(function(tr){ stream.addTrack(tr); });
+              var AC = window.AudioContext || window.webkitAudioContext;
+              if (AC){
+                audioCtx = new AC();
+                var srcNode = audioCtx.createMediaElementSource(video);
+                var destNode = audioCtx.createMediaStreamDestination();
+                srcNode.connect(destNode);
+                destNode.stream.getAudioTracks().forEach(function(tr){ stream.addTrack(tr); });
               }
             } catch(e) {}
 
@@ -1762,17 +1825,15 @@ window.ALBUMS = [
 
             recorder.onstop = function(){
               if (rafId) cancelAnimationFrame(rafId);
+              if (audioCtx) { try { audioCtx.close(); } catch(e) {} }
               URL.revokeObjectURL(url);
               var compressedBlob = new Blob(chunks, { type: chosenMime.split(';')[0] });
-              /* Keep original if compressed is somehow larger */
               var useOrig = compressedBlob.size >= file.size || compressedBlob.size < 1024;
               var finalBlob = useOrig ? file : compressedBlob;
-              var finalMime = useOrig ? (file.type || 'video/mp4') : compressedBlob.type;
-              var finalExt = useOrig
-                ? ((file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4')
-                : (finalMime.indexOf('mp4') >= 0 ? 'mp4' : 'webm');
+              var finalMime = useOrig ? rawMime : compressedBlob.type;
+              var finalExt = useOrig ? rawExt : (finalMime.indexOf('mp4') >= 0 ? 'mp4' : 'webm');
 
-              resolve({
+              finish({
                 mediaType: 'video',
                 w: useOrig ? rawW : outW,
                 h: useOrig ? rawH : outH,
@@ -1786,14 +1847,13 @@ window.ALBUMS = [
 
             video.currentTime = 0;
             video.muted = false;
-            video.volume = 0.001;
             recorder.start(250);
             video.play().then(function(){
               drawFrame();
             }).catch(function(){
               video.muted = true;
               video.play().then(drawFrame).catch(function(){
-                recorder.stop();
+                if (recorder.state !== 'inactive') recorder.stop();
               });
             });
 
@@ -1801,12 +1861,28 @@ window.ALBUMS = [
               if (recorder.state !== 'inactive') recorder.stop();
             };
           }, 'image/jpeg', 0.82);
-        };
+        }
+
+        video.onseeked = capturePosterAndCompress;
+        setTimeout(capturePosterAndCompress, 1200);
+        try { video.currentTime = Math.min(0.4, dur > 0 ? dur * 0.1 : 0); } catch(e) { capturePosterAndCompress(); }
       };
 
       video.onerror = function(){
+        clearTimeout(metaTimeout);
         URL.revokeObjectURL(url);
-        reject(new Error('Could not read video ' + file.name));
+        makeFallbackVideoPoster(600, 400).then(function(posterBlob){
+          finish({
+            mediaType: 'video',
+            w: 1280,
+            h: 720,
+            duration: 0,
+            mainBlob: file,
+            mainExt: rawExt,
+            mainMime: rawMime,
+            thumbBlob: posterBlob
+          });
+        });
       };
     });
   }
@@ -1871,7 +1947,7 @@ window.ALBUMS = [
 
         var fullUrl = client.storage.from(BUCKET).getPublicUrl(fullPath).data.publicUrl;
 
-        var ins = await client.from('photos').insert({
+        var rowPayload = {
           album_key: targetKey,
           num: nextNum + idx,
           w: meta.w,
@@ -1881,7 +1957,14 @@ window.ALBUMS = [
           media_type: meta.mediaType,
           duration: Math.round(meta.duration || 0),
           hidden: false
-        });
+        };
+
+        var ins = await client.from('photos').insert(rowPayload);
+        if (ins.error && /media_type|duration/i.test(ins.error.message || '')){
+          delete rowPayload.media_type;
+          delete rowPayload.duration;
+          ins = await client.from('photos').insert(rowPayload);
+        }
         if (ins.error) throw ins.error;
 
         fill.style.width = Math.round(((idx + 1) / queuedFiles.length) * 100) + '%';
@@ -1938,7 +2021,7 @@ window.ALBUMS = [
     } else if ((e.key === 'r' || e.key === 'R') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) surprise();
   });
 
-  /* ---------- Initial render & Supabase sync (honors #album_name link or defaults to Latest album at index 0) ---------- */
+  /* ---------- Initial render & Supabase sync ---------- */
   async function fetchRestTable(table, orderQuery){
     var url = SUPABASE_URL + '/rest/v1/' + table + '?select=*&order=' + orderQuery;
     var res = await fetch(url, {
